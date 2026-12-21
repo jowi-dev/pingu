@@ -117,6 +117,17 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
         #expect(!FileManager.default.fileExists(atPath: socket.path))
     }
 
+    @Test func lineSentJustBeforeCancelStillReachesLog() async throws {
+        let dir = try TemporaryDirectory()
+        let (socket, eventLog, task) = try await startDaemon(in: dir)
+
+        #expect(SocketClient.send(Data(#"{"source":"a","event":"job_done","title":"last"}"#.utf8), to: socket))
+        task.cancel()
+        _ = await task.result
+
+        #expect(logLines(eventLog).count == 1)
+    }
+
     @Test func clientWithoutDaemonReturnsQuickly() throws {
         let dir = try TemporaryDirectory()
         let socket = dir.url.appendingPathComponent("missing.sock")

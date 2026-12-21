@@ -54,10 +54,18 @@ public final class PinguDaemon: Sendable {
         let acceptor = Acceptor(fd: listener, lines: continuation, log: log)
         acceptor.start()
 
-        await withTaskCancellationHandler {
+        // The stream is read in a separate task that cancellation does not
+        // reach. An AsyncStream ends as soon as the task reading it is
+        // cancelled, which would drop lines that readers yield during
+        // shutdown. Cancelling run() stops the acceptor instead, and the
+        // acceptor finishes the stream after its last reader has yielded.
+        let consumer = Task {
             for await line in lines {
                 await pipeline.receive(line)
             }
+        }
+        await withTaskCancellationHandler {
+            await consumer.value
         } onCancel: {
             acceptor.stop()
         }
