@@ -1,0 +1,14 @@
+status_on_create = "To Do"
+status_on_run_start = "In Progress"
+status_on_pr = "In Review"
+status_on_merge = "Done"
+schema_version = 2
+
+[backend]
+provider = "github"
+
+[backend.github]
+repo = "jowi-dev/pingu"
+
+[ready]
+require_audit = true

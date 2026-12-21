@@ -1,0 +1,12 @@
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved.bak
+
+# Nix
+result
+result-*
+.direnv/
+
+# macOS
+.DS_Store
