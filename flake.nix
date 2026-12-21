@@ -2,9 +2,12 @@
   description = "pingu: a notification daemon and CLI for Claude Code, tskmstr, and other tools";
 
   inputs = {
+    # Today this input supplies only `lib`. Non-Swift tools that later
+    # tickets add come from here, so they can move without moving Swift.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # Swift comes from its own nixpkgs input so it can be bumped without
-    # moving the rest of nixpkgs. Update it with:
+    # Swift comes from its own pinned nixpkgs input. The package and the dev
+    # shell also take their stdenv, mkShell, and helper scripts from this
+    # input. Update it with:
     #   nix flake update nixpkgs-swift
     nixpkgs-swift.url = "github:NixOS/nixpkgs/f13cc2263db2091fb4650f8029eb334455cbde33";
   };

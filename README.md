@@ -89,7 +89,7 @@ nix develop -c swift test    # run the tests
 nix build                    # release build; binaries land in result/bin
 ```
 
-The flake pins Swift through its own `nixpkgs-swift` input. Run `nix flake update nixpkgs-swift` to move to a newer Swift without moving the rest of nixpkgs. The flake also patches nixpkgs' swift-testing so its macro plugin loads on macOS releases older than the SDK. The first build compiles part of the Swift toolchain from source and can take a long time.
+The flake pins Swift through its own `nixpkgs-swift` input. Everything the build uses today comes from that input, so `nix flake update nixpkgs-swift` moves Swift and the rest of the build together. The main `nixpkgs` input supplies only `lib` for now; non-Swift tools added later come from it, so they can move without moving Swift. The flake also patches nixpkgs' swift-testing so its macro plugin loads on macOS releases older than the SDK. The first build compiles part of the Swift toolchain from source and can take a long time.
 
 The code is split into two modules. `PinguCore` holds everything that also builds on Linux: the event format, the Claude hook mapping, routing, the socket, and the daemon. macOS-only code, such as the overlay, will live in `PinguMac`.
 
