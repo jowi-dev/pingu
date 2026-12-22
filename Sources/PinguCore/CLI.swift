@@ -1,0 +1,155 @@
+import Foundation
+
+/// The `pingu` command line.
+///
+/// - `pingu send --event <kind> --title <text> [--body <text>] [--project <name>] [--source <name>]`
+///   builds an event from flags. `--source` defaults to `cli`.
+/// - `pingu send -` reads one JSON event line from stdin and forwards it.
+/// - `pingu hook claude` reads a Claude Code hook payload from stdin and
+///   sends the mapped event, if any.
+///
+/// A usage error prints usage to stderr and exits 2. Everything else,
+/// including a missing daemon, exits 0 and prints nothing. `pingu hook`
+/// never writes to stdout, because Claude Code can read a hook's stdout as a
+/// decision.
+public enum PinguCLI {
+    /// What the CLI reads from and writes to. Tests replace each part.
+    public struct IO: Sendable {
+        public var environment: [String: String]
+        public var readStdin: @Sendable () -> Data
+        public var stdout: @Sendable (String) -> Void
+        public var stderr: @Sendable (String) -> Void
+        /// Finds the terminal device the process runs under.
+        public var tty: @Sendable () -> String?
+        /// Delivers one line to the daemon socket.
+        public var send: @Sendable (Data, URL) -> Void
+
+        public init(
+            environment: [String: String],
+            readStdin: @escaping @Sendable () -> Data,
+            stdout: @escaping @Sendable (String) -> Void,
+            stderr: @escaping @Sendable (String) -> Void,
+            tty: @escaping @Sendable () -> String?,
+            send: @escaping @Sendable (Data, URL) -> Void
+        ) {
+            self.environment = environment
+            self.readStdin = readStdin
+            self.stdout = stdout
+            self.stderr = stderr
+            self.tty = tty
+            self.send = send
+        }
+
+        /// The real process: environment, stdin, stdout, stderr, and the socket.
+        public static var process: IO {
+            IO(
+                environment: ProcessInfo.processInfo.environment,
+                readStdin: { FileHandle.standardInput.readDataToEndOfFile() },
+                stdout: { FileHandle.standardOutput.write(Data($0.utf8)) },
+                stderr: { FileHandle.standardError.write(Data($0.utf8)) },
+                tty: Terminal.currentTTY,
+                send: { line, socket in SocketClient.send(line, to: socket) })
+        }
+    }
+
+    public static let usage = """
+        usage: pingu send --event <kind> --title <text> [--body <text>] [--project <name>] [--source <name>]
+               pingu send -
+               pingu hook claude
+
+        kinds: \(EventKind.allCases.map(\.rawValue).joined(separator: ", "))
+
+        """
+
+    /// Exit status for a usage error.
+    public static let usageExitCode: Int32 = 2
+
+    /// Runs the command in `arguments`, which excludes the program name.
+    /// Returns the process exit status.
+    public static func run(_ arguments: [String], io: IO) -> Int32 {
+        switch arguments.first {
+        case "send":
+            return send(Array(arguments.dropFirst()), io: io)
+        case "hook":
+            return hook(Array(arguments.dropFirst()), io: io)
+        case "help", "-h", "--help":
+            io.stdout(usage)
+            return 0
+        default:
+            return usageError(io)
+        }
+    }
+
+    private static func send(_ arguments: [String], io: IO) -> Int32 {
+        let socket = PinguPaths.socket(environment: io.environment)
+
+        if arguments == ["-"] {
+            let input = io.readStdin()
+            let line = input.split(separator: UInt8(ascii: "\n"), maxSplits: 1).first ?? Data()
+            if !line.isEmpty {
+                io.send(Data(line), socket)
+            }
+            return 0
+        }
+
+        guard let flags = parseFlags(arguments, allowed: ["event", "title", "body", "project", "source"]),
+            let kindName = flags["event"], let kind = EventKind(rawValue: kindName),
+            let title = flags["title"]
+        else {
+            return usageError(io)
+        }
+
+        let event = Event(
+            source: flags["source"] ?? "cli", event: kind, title: title, body: flags["body"],
+            project: flags["project"])
+        if let line = try? event.encodedLine() {
+            io.send(line, socket)
+        }
+        return 0
+    }
+
+    private static func hook(_ arguments: [String], io: IO) -> Int32 {
+        guard arguments == ["claude"] else { return usageError(io) }
+        // Every path below exits 0 and writes nothing to stdout, whatever the input.
+        let payload = io.readStdin()
+        guard let event = ClaudeHook.map(payload: payload, environment: io.environment, tty: io.tty()),
+            let line = try? event.encodedLine()
+        else {
+            return 0
+        }
+        io.send(line, PinguPaths.socket(environment: io.environment))
+        return 0
+    }
+
+    /// Parses `--name value` and `--name=value` pairs. Returns nil for an
+    /// unknown flag, a missing value, or a stray argument.
+    private static func parseFlags(_ arguments: [String], allowed: Set<String>) -> [String: String]? {
+        var flags: [String: String] = [:]
+        var index = 0
+        while index < arguments.count {
+            let argument = arguments[index]
+            guard argument.hasPrefix("--") else { return nil }
+            let body = argument.dropFirst(2)
+            let name: String
+            let value: String
+            if let equals = body.firstIndex(of: "=") {
+                name = String(body[..<equals])
+                value = String(body[body.index(after: equals)...])
+            } else {
+                name = String(body)
+                index += 1
+                guard index < arguments.count else { return nil }
+                value = arguments[index]
+            }
+            guard allowed.contains(name) else { return nil }
+            flags[name] = value
+            index += 1
+        }
+        return flags
+    }
+
+    private static func usageError(_ io: IO) -> Int32 {
+        io.stderr(usage)
+        return usageExitCode
+    }
+}
