@@ -84,3 +84,39 @@ public struct Forward: Equatable, Sendable {
         return Forward(target: target, kinds: kinds)
     }
 }
+
+extension Forward {
+    /// Builds the output handler that delivers events to this forward. When
+    /// `kinds` is set, the handler ignores events of other kinds.
+    ///
+    /// - Parameters:
+    ///   - timeout: how long a command or request may take.
+    ///   - runner: starts command processes, injectable for tests.
+    ///   - log: where failures are reported, stderr by default.
+    public func makeHandler(
+        timeout: Duration = Forward.defaultTimeout,
+        runner: any ProcessRunner = ShellProcessRunner(),
+        log: @escaping @Sendable (String) -> Void = StandardError.write
+    ) -> any OutputHandler {
+        let handler: any OutputHandler =
+            switch target {
+            case .command(let command):
+                CommandForwardHandler(command: command, timeout: timeout, runner: runner, log: log)
+            case .webhook(let url):
+                WebhookForwardHandler(url: url, timeout: timeout, log: log)
+            }
+        guard let kinds else { return handler }
+        return KindFilteredHandler(kinds: kinds, wrapped: handler)
+    }
+}
+
+/// Passes on only events whose kind is in `kinds`.
+struct KindFilteredHandler: OutputHandler {
+    let kinds: Set<EventKind>
+    let wrapped: any OutputHandler
+
+    func handle(_ event: Event) async {
+        guard kinds.contains(event.event) else { return }
+        await wrapped.handle(event)
+    }
+}
