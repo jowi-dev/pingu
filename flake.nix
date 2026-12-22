@@ -15,9 +15,11 @@
   outputs =
     { self, nixpkgs, nixpkgs-swift }:
     let
-      systems = [ "aarch64-darwin" ];
+      systems = [ "aarch64-darwin" "x86_64-linux" "aarch64-linux" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
 
+      # The Linux systems build the same CLI and daemon. The overlay, sounds,
+      # and launchd agent in PinguMac exist only on macOS.
       # The dev shell and the package both take Swift from this set, so they
       # always build with the same compiler. Foundation and XCTest ship inside
       # this Swift SDK, so they are not listed as separate inputs.
@@ -93,7 +95,13 @@
           # swift-testing instead. This wrapper adds --disable-xctest to
           # `swift test` unless the caller already chose an XCTest flag, and
           # passes every other command through unchanged.
+          #
+          # On Linux, swift-testing records a backtrace each time Swift code
+          # throws. When a cancelled Task.sleep throws on a Dispatch worker
+          # thread, libgcc's unwinder crashes with SIGSEGV and takes the
+          # test runner down. The wrapper turns that recording off on Linux.
           swiftWrapper = pkgs.writeShellScriptBin "swift" ''
+            ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "export SWT_SWIFT_ERROR_BACKTRACING_ENABLED=0"}
             real=${swiftPackages.swift}/bin/swift
             if [ "''${1-}" = test ]; then
               case " $* " in
