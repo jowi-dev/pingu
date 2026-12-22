@@ -21,7 +21,7 @@ let package = Package(
         .target(name: "PinguMac", dependencies: ["PinguCore"]),
         // PinguLinux holds the Linux desktop notifications, sounds, and
         // systemd user unit. It uses only Foundation and runs external tools,
-        // so it compiles and its tests run on macOS too.
+        // so it should compile on macOS too.
         .target(name: "PinguLinux", dependencies: ["PinguCore"]),
         .executableTarget(
             name: "pingu",

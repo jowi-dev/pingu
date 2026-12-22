@@ -1,12 +1,12 @@
 # pingu
 
-pingu is a small notification daemon for macOS. Claude Code, tskmstr, and any other tool can send it events. pingu shows each event on screen in a terminal-style overlay and can play a short sound or run a command.
+pingu is a small notification daemon for macOS and Linux. Claude Code, tskmstr, and any other tool can send it events. On macOS, pingu shows each event on screen in a terminal-style overlay. On Linux, it shows a desktop notification. On both, it can play a short sound or run a command.
 
-Status: early. The daemon, the CLI, routing, the event log, the on-screen overlay, sounds, and the launchd agent work.
+Status: early. The daemon, the CLI, routing, the event log, the on-screen overlay, sounds, and the launchd agent work. On Linux, notifications, sounds, and the systemd user unit work. See [Linux](#linux) for what differs there.
 
 ## How it works
 
-- `pingud` runs in the background as a launchd agent and listens on a Unix socket.
+- `pingud` runs in the background, as a launchd agent on macOS or a systemd user service on Linux, and listens on a Unix socket.
 - `pingu send <event>` sends one event to the daemon. `pingu hook claude` reads a Claude Code hook payload from stdin and sends it on. Both return at once and fail silently when the daemon is not running, so they never block the caller.
 - Each event is one line of JSON. Any language can send one. See [Event format](#event-format).
 - The daemon decides what to show. It suppresses events while the session's terminal has focus, stacks several events at once, draws on every screen, and dismisses after a few seconds. Clicking an event focuses the terminal it came from.
@@ -56,6 +56,22 @@ pingu uninstall         # stop pingud and remove the LaunchAgent
 ```
 
 Run `pingu install` again after moving pingu; it replaces the agent. `pingu uninstall` succeeds even when nothing is installed.
+
+On Linux, the same two commands manage a systemd user unit at `~/.config/systemd/user/pingud.service` (`$XDG_CONFIG_HOME` moves it). The unit is part of `graphical-session.target`, so the daemon starts at every graphical login and stops at logout. `pingu install` enables the unit and restarts it, so running it again replaces a running daemon. systemd restarts the daemon if it crashes. The daemon's stderr goes to the journal: `journalctl --user -u pingud`.
+
+## Linux
+
+On Linux, `pingud` runs `notify-send` for each event, and the desktop's notification server draws it. Plasma, GNOME Shell, mako, dunst, and other servers work. The summary reads like `WAIT pingu: Permission needed`, and the body holds the event's body and source. Session start and end use low urgency, and every other kind uses normal urgency. The notification asks to close after 4 seconds, but some servers ignore that request.
+
+Sounds play through PipeWire's `pw-play`. `sound.names` takes a name from the freedesktop sound theme or an absolute path to a sound file. pingud looks up a name as `sounds/freedesktop/stereo/<name>.oga` (or `.ogg`, or `.wav`) in each directory of `XDG_DATA_DIRS`. By default `task_complete` plays `complete`, `needs_input` `message-new-instant`, `error` `dialog-error`, `job_done` `bell`, and `context_limit` `dialog-warning`.
+
+The package that `nix build` makes wraps `pingud` so that `notify-send`, `pw-play`, and the freedesktop sound theme are always found. Copies of these tools already on your `PATH`, and sound themes already in your `XDG_DATA_DIRS`, take priority.
+
+These macOS features are missing on Linux:
+
+- **No overlay.** Notifications replace the terminal-style overlay, so `overlay.mode` and `overlay.theme` have no effect.
+- **No focus check.** Wayland does not let a program ask which window has focus. pingud notifies for every event, even when the event's terminal has focus.
+- **No click-to-focus.** Clicking a notification does not bring the terminal to the front.
 
 ## Claude Code hooks
 
@@ -121,6 +137,7 @@ Each event is one line of JSON with snake_case keys.
 | `~/.local/state/pingu/pingud.log` | The daemon's stderr when launchd runs it. |
 | `~/.config/pingu/config.json` | Optional settings, read once when the daemon starts. `$XDG_CONFIG_HOME` moves it. |
 | `~/Library/LaunchAgents/dev.jowi.pingud.plist` | The LaunchAgent that `pingu install` writes. |
+| `~/.config/systemd/user/pingud.service` | The systemd user unit that `pingu install` writes on Linux. |
 
 The config file is a JSON object. Unknown keys are ignored. A missing file gives the defaults. An invalid file logs an error and the daemon uses the defaults.
 
@@ -143,7 +160,7 @@ The config file is a JSON object. Unknown keys are ignored. A missing file gives
 - `overlay.theme` is `default` (the default) or `amber-crt`. See [Overlay](#overlay).
 - `sound.enabled` (default true) turns every sound on or off.
 - `sound.volume` (default 0.3) runs from 0 to 1.
-- `sound.names` picks a sound from `/System/Library/Sounds` for each kind, by name without the extension. An empty name silences that kind. By default `task_complete` plays Glass, `needs_input` Ping, `error` Basso, `job_done` Hero, and `context_limit` Pop. Session start and end are silent.
+- `sound.names` picks a sound from `/System/Library/Sounds` for each kind, by name without the extension. An empty name silences that kind. By default `task_complete` plays Glass, `needs_input` Ping, `error` Basso, `job_done` Hero, and `context_limit` Pop. Session start and end are silent. On Linux the names come from the freedesktop sound theme instead; see [Linux](#linux).
 - `forward` sends each delivered event somewhere else too. Each entry has either a `command` or a `webhook`, and an optional `events` list that limits it to those kinds. Unknown kind names in `events` are ignored.
   - A `command` runs through `/bin/sh -c` and reads the event as one JSON line, ending in a newline, on stdin. Its stdout is discarded and its stderr goes to the daemon's stderr.
   - A `webhook` gets an HTTP POST with the event JSON as the body and `Content-Type: application/json`. A status outside 200-299 counts as a failure. The URL must be http or https.
@@ -161,9 +178,9 @@ nix develop -c swift test    # run the tests
 nix build                    # release build; binaries land in result/bin
 ```
 
-The flake pins Swift through its own `nixpkgs-swift` input. Everything the build uses today comes from that input, so `nix flake update nixpkgs-swift` moves Swift and the rest of the build together. The main `nixpkgs` input supplies only `lib` for now; non-Swift tools added later come from it, so they can move without moving Swift. The flake also patches nixpkgs' swift-testing so its macro plugin loads on macOS releases older than the SDK. The first build compiles part of the Swift toolchain from source and can take a long time.
+The flake pins Swift through its own `nixpkgs-swift` input. Everything the build uses today comes from that input, so `nix flake update nixpkgs-swift` moves Swift and the rest of the build together. The main `nixpkgs` input supplies `lib` and the tools the Linux package wraps `pingud` with, so they can move without moving Swift. The flake also patches nixpkgs' swift-testing so its macro plugin loads on macOS releases older than the SDK. On Linux, the dev shell turns off swift-testing's backtrace on throw, which crashes the test runner there. The first build compiles part of the Swift toolchain from source and can take a long time.
 
-The code is split into two modules. `PinguCore` holds everything that also builds on Linux: the event format, the Claude hook mapping, routing, the socket, and the daemon. `PinguMac` holds the macOS overlay, sounds, click-to-focus, and launchd agent. Its logic that needs no screen, such as line formatting, dimming, theme colors and contrast, the focus decision, and the plist, is unit tested. The drawing is checked by eye.
+The code is split into three modules. `PinguCore` holds everything that builds on both platforms: the event format, the Claude hook mapping, routing, the socket, and the daemon. `PinguMac` holds the macOS overlay, sounds, click-to-focus, and launchd agent. Its logic that needs no screen, such as line formatting, dimming, theme colors and contrast, the focus decision, and the plist, is unit tested. The drawing is checked by eye. `PinguLinux` holds the Linux notifications, sounds, and systemd unit. It uses only Foundation and runs external tools, so it should build on macOS too.
 
 ## License
 
