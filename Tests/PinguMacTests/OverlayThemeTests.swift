@@ -39,6 +39,14 @@ import Testing
         #expect(OverlayTag(.error, theme: .named(.amberCRT)).color == RGB(hex: 0xffb000))
     }
 
+    @Test func lineCarriesItsKindAndThemedTag() {
+        let event = Event(source: "s", event: .error, title: "t")
+        let line = OverlayLine(event, theme: .named(.amberCRT))
+        #expect(line.kind == .error)
+        #expect(line.tag == OverlayTag(text: "FAIL", color: RGB(hex: 0xffb000)))
+        #expect(OverlayLine(event).tag.color == RGB(hex: 0xff6b6b), "the default theme is standard")
+    }
+
     // MARK: Tag shape
 
     @Test func standardThemeInvertsTagsOnlyInOneLineMode() {

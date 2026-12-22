@@ -57,6 +57,8 @@ public struct OverlayLine: Equatable, Sendable {
     /// The local time as `HH:mm:ss`, or `--:--:--` when the event's time
     /// is missing or does not parse.
     public var time: String
+    /// The event's kind, which picks the tag's shape in a theme.
+    public var kind: EventKind
     public var tag: OverlayTag
     /// The project, or `-` when the event names none.
     public var project: String
@@ -64,9 +66,12 @@ public struct OverlayLine: Equatable, Sendable {
     /// The title, then `: ` and the body when there is one, on one line.
     public var message: String
 
-    public init(_ event: Event, timeZone: TimeZone = .current) {
+    /// - Parameters:
+    ///   - theme: colors the tag. Defaults to the standard theme.
+    public init(_ event: Event, theme: OverlayTheme = .named(.standard), timeZone: TimeZone = .current) {
         time = Self.clockTime(event.time, timeZone: timeZone)
-        tag = OverlayTag(event.event)
+        kind = event.event
+        tag = OverlayTag(event.event, theme: theme)
         project = event.project.flatMap { $0.isEmpty ? nil : $0 } ?? "-"
         source = event.source
         var text = event.title

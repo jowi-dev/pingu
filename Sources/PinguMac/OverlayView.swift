@@ -6,7 +6,8 @@
     ///
     /// Stream mode draws a header and one row per event, oldest first, each
     /// dimmed by `OverlayLine.opacity(age:)`. One-line mode draws only the
-    /// latest event with an inverted tag and a "+N more" count.
+    /// latest event with its tag and a "+N more" count. The theme picks the
+    /// colors, which tags are inverted, and the CRT effects.
     @MainActor
     final class OverlayView: NSView {
         static let streamWidth: CGFloat = 760
@@ -14,10 +15,6 @@
         static let padding: CGFloat = 10
         static let barHeight: CGFloat = 24
         static let fontSize: CGFloat = 12
-
-        static let background = NSColor(white: 0, alpha: 0.92)
-        static let primaryText = NSColor(white: 0.92, alpha: 1)
-        static let secondaryText = NSColor(white: 0.55, alpha: 1)
 
         /// JetBrains Mono when it is installed, else the system monospace font.
         static let font =
@@ -30,11 +27,22 @@
 
         var stack = OverlayStack()
         private let mode: PinguConfig.OverlayMode
+        private let theme: OverlayTheme
         private let header: String
         private let onClick: @MainActor (Event) -> Void
+        private let background: NSColor
+        private let primaryText: NSColor
+        private let secondaryText: NSColor
 
-        init(mode: PinguConfig.OverlayMode, header: String, onClick: @escaping @MainActor (Event) -> Void) {
+        init(
+            mode: PinguConfig.OverlayMode, theme: OverlayTheme, header: String,
+            onClick: @escaping @MainActor (Event) -> Void
+        ) {
             self.mode = mode
+            self.theme = theme
+            background = Self.color(theme.background).withAlphaComponent(CGFloat(theme.backgroundOpacity))
+            primaryText = Self.color(theme.primaryText)
+            secondaryText = Self.color(theme.secondaryText)
             self.header = header
             self.onClick = onClick
             super.init(frame: .zero)
@@ -80,77 +88,144 @@
         // MARK: Stream mode
 
         private func drawStream() {
-            let panel = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
-            Self.background.setFill()
-            panel.fill()
+            drawPanel(NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8))
 
             let width = bounds.width - 2 * Self.padding
             var y = Self.padding
-            draw(text(header, color: Self.secondaryText), at: y, x: Self.padding, width: width)
+            draw(text(header, color: secondaryText), at: y, x: Self.padding, width: width)
             let count = stack.events.count
             for (index, event) in stack.events.enumerated() {
                 y += Self.lineHeight
                 let opacity = OverlayLine.opacity(age: count - 1 - index)
-                draw(streamRow(OverlayLine(event), opacity: opacity), at: y, x: Self.padding, width: width)
+                draw(streamRow(OverlayLine(event, theme: theme), opacity: opacity), at: y, x: Self.padding, width: width)
             }
         }
 
         private func streamRow(_ line: OverlayLine, opacity: Double) -> NSAttributedString {
             let alpha = CGFloat(opacity)
             let row = NSMutableAttributedString()
-            row.append(text(line.time + "  ", color: Self.secondaryText.withAlphaComponent(alpha)))
-            row.append(
-                text(
-                    OverlayLine.fit(line.tag.text, width: OverlayLine.tagWidth) + "  ",
-                    color: Self.color(line.tag.color).withAlphaComponent(alpha), font: Self.boldFont))
+            row.append(text(line.time + "  ", color: secondaryText.withAlphaComponent(alpha)))
+            let tagColor = Self.color(line.tag.color).withAlphaComponent(alpha)
+            let label = theme.tagLabel(line.tag.text, kind: line.kind, mode: .stream)
+            if theme.isInverted(line.kind, mode: .stream) {
+                // The block covers only the label, not the padding after it.
+                let block = NSMutableAttributedString(
+                    attributedString: text(label, color: Self.color(theme.background), font: Self.boldFont, glow: false))
+                block.addAttribute(.backgroundColor, value: tagColor, range: NSRange(location: 0, length: block.length))
+                row.append(block)
+            } else {
+                row.append(text(label, color: tagColor, font: Self.boldFont))
+            }
+            let tagPadding = theme.tagColumnWidth(mode: .stream) - label.count
+            row.append(text(String(repeating: " ", count: max(0, tagPadding) + 2), color: tagColor))
             row.append(
                 text(
                     OverlayLine.fit(line.project, width: OverlayLine.projectWidth) + " ",
-                    color: Self.primaryText.withAlphaComponent(alpha)))
+                    color: primaryText.withAlphaComponent(alpha)))
             row.append(
                 text(
                     OverlayLine.fit(line.source, width: OverlayLine.sourceWidth) + " ",
-                    color: Self.secondaryText.withAlphaComponent(alpha)))
-            row.append(text(line.message, color: Self.primaryText.withAlphaComponent(alpha)))
+                    color: secondaryText.withAlphaComponent(alpha)))
+            row.append(text(line.message, color: primaryText.withAlphaComponent(alpha)))
             return row
         }
 
         // MARK: One-line mode
 
         private func drawBar() {
-            Self.background.setFill()
-            bounds.fill()
+            drawPanel(NSBezierPath(rect: bounds))
             guard let latest = stack.latest else { return }
-            let line = OverlayLine(latest)
+            let line = OverlayLine(latest, theme: theme)
             let tagColor = Self.color(line.tag.color)
             let textY = (bounds.height - Self.lineHeight) / 2 + 1.5
 
-            // The inverted tag: black text on the tag's color.
-            let tag = text(" " + line.tag.text + " ", color: .black, font: Self.boldFont)
+            let label = theme.tagLabel(line.tag.text, kind: line.kind, mode: .line)
+            let tag: NSAttributedString
+            if theme.isInverted(line.kind, mode: .line) {
+                // The inverted tag: background-colored text on a block of the tag's color.
+                tag = text(label, color: Self.color(theme.background), font: Self.boldFont, glow: false)
+                tagColor.setFill()
+                NSRect(x: Self.padding, y: 4, width: ceil(tag.size().width), height: bounds.height - 8).fill()
+            } else {
+                tag = text(label, color: tagColor, font: Self.boldFont)
+            }
             let tagWidth = ceil(tag.size().width)
-            tagColor.setFill()
-            NSRect(x: Self.padding, y: 4, width: tagWidth, height: bounds.height - 8).fill()
             draw(tag, at: textY, x: Self.padding, width: tagWidth)
 
             var trailingWidth: CGFloat = 0
             if stack.moreCount > 0 {
-                let more = text("+\(stack.moreCount) more", color: Self.secondaryText)
+                let more = text("+\(stack.moreCount) more", color: secondaryText)
                 trailingWidth = ceil(more.size().width) + Self.padding
                 draw(more, at: textY, x: bounds.width - trailingWidth, width: trailingWidth - Self.padding)
             }
 
             let rest = NSMutableAttributedString()
-            rest.append(text(line.project + "  ", color: Self.primaryText))
-            rest.append(text(line.source + "  ", color: Self.secondaryText))
-            rest.append(text(line.message, color: Self.primaryText))
+            rest.append(text(line.project + "  ", color: primaryText))
+            rest.append(text(line.source + "  ", color: secondaryText))
+            rest.append(text(line.message, color: primaryText))
             let x = Self.padding + tagWidth + Self.padding
             draw(rest, at: textY, x: x, width: bounds.width - x - trailingWidth - Self.padding)
         }
 
+        // MARK: Panel
+
+        /// Fills `shape` with the theme's background, then draws the theme's
+        /// scan lines, dark edges, and border on top. Text is drawn after, so
+        /// the effects never cover it.
+        private func drawPanel(_ shape: NSBezierPath) {
+            background.setFill()
+            shape.fill()
+            NSGraphicsContext.saveGraphicsState()
+            shape.addClip()
+            if theme.scanLines {
+                NSColor(white: 0, alpha: 0.28).setFill()
+                var y: CGFloat = 0
+                while y < bounds.height {
+                    NSRect(x: 0, y: y, width: bounds.width, height: 1).fill()
+                    y += 3
+                }
+            }
+            if theme.darkEdges {
+                drawDarkEdges()
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            if let border = theme.border {
+                let outline = shape.copy() as! NSBezierPath
+                outline.lineWidth = 1
+                Self.color(border).withAlphaComponent(0.55).setStroke()
+                outline.stroke()
+            }
+        }
+
+        /// Shades a band along each edge from dark at the edge to clear inside.
+        private func drawDarkEdges() {
+            guard let shade = NSGradient(starting: NSColor(white: 0, alpha: 0.5), ending: .clear) else { return }
+            let side = min(48, bounds.width / 6)
+            let cap = min(18, bounds.height / 3)
+            // Angles point from the dark edge toward the middle; the view is flipped.
+            shade.draw(in: NSRect(x: 0, y: 0, width: side, height: bounds.height), angle: 0)
+            shade.draw(in: NSRect(x: bounds.width - side, y: 0, width: side, height: bounds.height), angle: 180)
+            shade.draw(in: NSRect(x: 0, y: 0, width: bounds.width, height: cap), angle: 90)
+            shade.draw(in: NSRect(x: 0, y: bounds.height - cap, width: bounds.width, height: cap), angle: 270)
+        }
+
         // MARK: Text helpers
 
-        private func text(_ string: String, color: NSColor, font: NSFont = OverlayView.font) -> NSAttributedString {
-            NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color])
+        /// Text in `color`. When the theme glows, the text casts a soft
+        /// shadow in its own color; `glow: false` turns that off for text on
+        /// an inverted block.
+        private func text(
+            _ string: String, color: NSColor, font: NSFont = OverlayView.font, glow: Bool = true
+        ) -> NSAttributedString {
+            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+            if glow && theme.glow {
+                let shadow = NSShadow()
+                shadow.shadowColor = color.withAlphaComponent(color.alphaComponent * 0.7)
+                shadow.shadowBlurRadius = 4
+                shadow.shadowOffset = .zero
+                attributes[.shadow] = shadow
+            }
+            return NSAttributedString(string: string, attributes: attributes)
         }
 
         /// Draws one row of text, cut with an ellipsis when it is wider than `width`.
