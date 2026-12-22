@@ -15,9 +15,18 @@ let package = Package(
         // PinguCore must build on Linux. It may import only Foundation,
         // Dispatch, and the C library. macOS-only code belongs in PinguMac.
         .target(name: "PinguCore"),
-        .executableTarget(name: "pingu", dependencies: ["PinguCore"]),
-        .executableTarget(name: "pingud", dependencies: ["PinguCore"]),
+        // PinguMac holds the macOS overlay, sounds, focus, and launchd agent.
+        // Its AppKit code sits inside `#if canImport(AppKit)`, so the target
+        // still compiles elsewhere with only its Foundation-only logic.
+        .target(name: "PinguMac", dependencies: ["PinguCore"]),
+        .executableTarget(
+            name: "pingu",
+            dependencies: ["PinguCore", .target(name: "PinguMac", condition: .when(platforms: [.macOS]))]),
+        .executableTarget(
+            name: "pingud",
+            dependencies: ["PinguCore", .target(name: "PinguMac", condition: .when(platforms: [.macOS]))]),
         .testTarget(name: "PinguCoreTests", dependencies: ["PinguCore"]),
+        .testTarget(name: "PinguMacTests", dependencies: ["PinguMac", "PinguCore"]),
     ],
     swiftLanguageModes: [.v6]
 )
