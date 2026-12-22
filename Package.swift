@@ -43,7 +43,7 @@ let package = Package(
             ]),
         .testTarget(name: "PinguCoreTests", dependencies: ["PinguCore"]),
         .testTarget(name: "PinguMacTests", dependencies: ["PinguMac", "PinguCore"]),
-        .testTarget(name: "PinguLinuxTests", dependencies: ["PinguLinux", "PinguCore"]),
+        .testTarget(name: "PinguLinuxTests", dependencies: ["PinguLinux", "PinguCore", "PinguOverlay"]),
     ],
     swiftLanguageModes: [.v6]
 )
