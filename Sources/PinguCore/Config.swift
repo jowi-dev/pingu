@@ -8,15 +8,45 @@ import Foundation
 public struct PinguConfig: Equatable, Sendable {
     /// The repeat window used when the config does not set one.
     public static let defaultRepeatWindowSeconds: Double = 3
+    /// The sound volume used when the config does not set one.
+    public static let defaultSoundVolume: Double = 0.3
+
+    /// How the overlay shows events, set by `overlay.mode`.
+    public enum OverlayMode: String, Sendable {
+        /// A log-tail panel near the top of the screen, one line per event.
+        case stream
+        /// A thin bar along the bottom of the screen with only the latest event.
+        case line
+    }
 
     /// Kinds turned off in the `events` object. Kinds not listed are on.
     public var disabledKinds: Set<EventKind>
     /// How long, in seconds, an identical event counts as a repeat.
     public var repeatWindowSeconds: Double
+    /// The overlay mode. Defaults to `stream`.
+    public var overlayMode: OverlayMode
+    /// Whether events play a sound, set by `sound.enabled`. Defaults to true.
+    public var soundEnabled: Bool
+    /// The sound volume from 0 to 1, set by `sound.volume`.
+    public var soundVolume: Double
+    /// Sound names that replace the defaults, set by `sound.names`. An empty
+    /// name silences that kind. Kinds not listed keep the platform default.
+    public var soundNames: [EventKind: String]
 
-    public init(disabledKinds: Set<EventKind> = [], repeatWindowSeconds: Double = defaultRepeatWindowSeconds) {
+    public init(
+        disabledKinds: Set<EventKind> = [],
+        repeatWindowSeconds: Double = defaultRepeatWindowSeconds,
+        overlayMode: OverlayMode = .stream,
+        soundEnabled: Bool = true,
+        soundVolume: Double = defaultSoundVolume,
+        soundNames: [EventKind: String] = [:]
+    ) {
         self.disabledKinds = disabledKinds
         self.repeatWindowSeconds = repeatWindowSeconds
+        self.overlayMode = overlayMode
+        self.soundEnabled = soundEnabled
+        self.soundVolume = soundVolume
+        self.soundNames = soundNames
     }
 
     public func isEnabled(_ kind: EventKind) -> Bool {
@@ -66,7 +96,48 @@ public struct PinguConfig: Equatable, Sendable {
             }
             config.repeatWindowSeconds = seconds
         }
+        if let overlay = fields["overlay"] {
+            try parseOverlay(overlay, into: &config)
+        }
+        if let sound = fields["sound"] {
+            try parseSound(sound, into: &config)
+        }
         return config
+    }
+
+    private static func parseOverlay(_ value: Any, into config: inout PinguConfig) throws {
+        guard let overlay = value as? [String: Any] else { throw LoadError.invalidValue(key: "overlay") }
+        if let mode = overlay["mode"] {
+            guard let name = mode as? String, let parsed = OverlayMode(rawValue: name) else {
+                throw LoadError.invalidValue(key: "overlay.mode")
+            }
+            config.overlayMode = parsed
+        }
+    }
+
+    private static func parseSound(_ value: Any, into config: inout PinguConfig) throws {
+        guard let sound = value as? [String: Any] else { throw LoadError.invalidValue(key: "sound") }
+        if let enabled = sound["enabled"] {
+            guard let flag = enabled as? Bool else { throw LoadError.invalidValue(key: "sound.enabled") }
+            config.soundEnabled = flag
+        }
+        if let volume = sound["volume"] {
+            guard let level = volume as? Double, (0...1).contains(level) else {
+                throw LoadError.invalidValue(key: "sound.volume")
+            }
+            config.soundVolume = level
+        }
+        if let names = sound["names"] {
+            guard let table = names as? [String: Any] else { throw LoadError.invalidValue(key: "sound.names") }
+            for (kindName, value) in table {
+                // An unknown kind name is ignored like any other unknown key.
+                guard let kind = EventKind(rawValue: kindName) else { continue }
+                guard let soundName = value as? String else {
+                    throw LoadError.invalidValue(key: "sound.names.\(kindName)")
+                }
+                config.soundNames[kind] = soundName
+            }
+        }
     }
 
     /// Loads the config at `url`. A missing file gives the defaults. An

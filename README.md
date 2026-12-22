@@ -2,9 +2,9 @@
 
 pingu is a small notification daemon for macOS. Claude Code, tskmstr, and any other tool can send it events. pingu shows each event on screen in a terminal-style overlay and can play a short sound or run a command.
 
-Status: early. The daemon, the CLI, routing, and the event log work. The on-screen overlay is not built yet.
+Status: early. The daemon, the CLI, routing, the event log, the on-screen overlay, sounds, and the launchd agent work.
 
-## How it will work
+## How it works
 
 - `pingud` runs in the background as a launchd agent and listens on a Unix socket.
 - `pingu send <event>` sends one event to the daemon. `pingu hook claude` reads a Claude Code hook payload from stdin and sends it on. Both return at once and fail silently when the daemon is not running, so they never block the caller.
@@ -21,8 +21,54 @@ The default overlay is a log-tail panel: one monospace line per event, with a co
 | WAIT | needs your input   |
 | FAIL | something failed   |
 | DONE | a long job finished |
+| WARN | context limit reached |
+| INFO | session started or ended |
 
-A one-line mode puts only the latest event in a thin bar along the bottom of the screen.
+**Stream mode**, the default, draws a black panel near the top of every screen. A header reads `$ tail -f ~/.local/state/pingu/events.log`. Each event is one row of time, tag, project, source, and message, newest at the bottom. Older rows dim in 10% steps, but never below 70% opacity.
+
+**One-line mode** draws a thin bar along the bottom edge of every screen. It shows only the latest event: the tag in inverted colors, then the project, source, and message, then a "+N more" count of the other events since the bar opened.
+
+Both modes behave the same way:
+
+- The overlay never takes keyboard focus, so typing in the frontmost app is never interrupted.
+- Events that arrive while the overlay is open are appended to it.
+- The overlay closes 4 seconds after the last event.
+- Clicking an event brings its terminal to the front. For iTerm2 it also selects the tab whose session has the event's tty. The first iTerm2 click asks for Automation permission once; nothing needs Accessibility permission.
+- An event from the terminal that is already frontmost shows no overlay and plays no sound. For iTerm2 the event's tab must also be the current tab.
+
+The overlay uses JetBrains Mono when it is installed and the system monospace font otherwise.
+
+## Installing
+
+`pingu install` writes a LaunchAgent at `~/Library/LaunchAgents/dev.jowi.pingud.plist` and loads it. launchd starts `pingud` at once and at every login, and restarts it if it crashes. The agent runs the `pingud` that sits next to the `pingu` you ran, so run `pingu install` from a stable path such as `~/.nix-profile/bin/pingu`, not from a Nix store path that garbage collection can delete. If `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, or `PINGU_SOCKET` is set, the agent passes the same value to the daemon. The daemon's stderr goes to `pingud.log` next to the socket.
+
+```sh
+nix profile install .   # or any other way to put pingu and pingud on PATH
+pingu install           # start pingud now and at every login
+pingu uninstall         # stop pingud and remove the LaunchAgent
+```
+
+Run `pingu install` again after moving pingu; it replaces the agent. `pingu uninstall` succeeds even when nothing is installed.
+
+## Claude Code hooks
+
+Add `pingu hook claude` to the hooks in `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "pingu hook claude" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "pingu hook claude" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "pingu hook claude" }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "pingu hook claude" }] }],
+    "PreCompact": [{ "hooks": [{ "type": "command", "command": "pingu hook claude" }] }],
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "pingu hook claude" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "pingu hook claude" }] }]
+  }
+}
+```
+
+The hook always exits 0 and never writes to stdout, so it cannot change what Claude does. It never reads or forwards prompt text.
 
 ## Sending events
 
@@ -36,7 +82,7 @@ pingu send --event job_done --title "Deploy finished" --project shop --source ts
 echo '{"source":"ci","event":"error","title":"Build failed"}' | pingu send -
 ```
 
-To hook up Claude Code, add `pingu hook claude` as the command for the `Stop`, `Notification`, `PermissionRequest`, `PostToolUseFailure`, `PreCompact`, `SessionStart`, and `SessionEnd` hooks. The hook always exits 0 and never writes to stdout, so it cannot change what Claude does. It never reads or forwards prompt text.
+To hook up Claude Code, see [Claude Code hooks](#claude-code-hooks).
 
 You can also write a line straight to the socket, for example with `nc -U`.
 
@@ -65,19 +111,27 @@ Each event is one line of JSON with snake_case keys.
 |------|---------|
 | `~/.local/state/pingu/pingud.sock` | The daemon's socket. `$XDG_STATE_HOME` moves it. `$PINGU_SOCKET` overrides the full path. |
 | `~/.local/state/pingu/events.log` | Every delivered event, one JSON line each, next to the socket. At 5 MB it moves to `events.log.1`. |
+| `~/.local/state/pingu/pingud.log` | The daemon's stderr when launchd runs it. |
 | `~/.config/pingu/config.json` | Optional settings, read once when the daemon starts. `$XDG_CONFIG_HOME` moves it. |
+| `~/Library/LaunchAgents/dev.jowi.pingud.plist` | The LaunchAgent that `pingu install` writes. |
 
 The config file is a JSON object. Unknown keys are ignored. A missing file gives the defaults. An invalid file logs an error and the daemon uses the defaults.
 
 ```json
 {
   "events": { "session_start": false, "session_end": false },
-  "repeat_window_seconds": 3
+  "repeat_window_seconds": 3,
+  "overlay": { "mode": "stream" },
+  "sound": { "enabled": true, "volume": 0.3, "names": { "error": "Funk", "task_complete": "" } }
 }
 ```
 
 - `events` turns kinds on or off. Kinds that are not listed are on.
 - `repeat_window_seconds` (default 3) collapses repeats. Two events repeat when they share a source, kind, project, and terminal (the session tty, or the cwd when there is no tty). The daemon delivers a repeat only after the window has passed.
+- `overlay.mode` is `stream` (the default) or `line`. See [Overlay](#overlay).
+- `sound.enabled` (default true) turns every sound on or off.
+- `sound.volume` (default 0.3) runs from 0 to 1.
+- `sound.names` picks a sound from `/System/Library/Sounds` for each kind, by name without the extension. An empty name silences that kind. By default `task_complete` plays Glass, `needs_input` Ping, `error` Basso, `job_done` Hero, and `context_limit` Pop. Session start and end are silent.
 
 ## Building
 
@@ -91,7 +145,7 @@ nix build                    # release build; binaries land in result/bin
 
 The flake pins Swift through its own `nixpkgs-swift` input. Everything the build uses today comes from that input, so `nix flake update nixpkgs-swift` moves Swift and the rest of the build together. The main `nixpkgs` input supplies only `lib` for now; non-Swift tools added later come from it, so they can move without moving Swift. The flake also patches nixpkgs' swift-testing so its macro plugin loads on macOS releases older than the SDK. The first build compiles part of the Swift toolchain from source and can take a long time.
 
-The code is split into two modules. `PinguCore` holds everything that also builds on Linux: the event format, the Claude hook mapping, routing, the socket, and the daemon. macOS-only code, such as the overlay, will live in `PinguMac`.
+The code is split into two modules. `PinguCore` holds everything that also builds on Linux: the event format, the Claude hook mapping, routing, the socket, and the daemon. `PinguMac` holds the macOS overlay, sounds, click-to-focus, and launchd agent. Its logic that needs no screen, such as line formatting, dimming, the focus decision, and the plist, is unit tested. The drawing is checked by eye.
 
 ## License
 

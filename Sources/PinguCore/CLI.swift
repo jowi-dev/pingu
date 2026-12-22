@@ -8,6 +8,9 @@ import Foundation
 /// - `pingu hook claude` reads a Claude Code hook payload from stdin and
 ///   sends the mapped event, if any.
 ///
+/// On macOS the `pingu` executable also handles `pingu install` and
+/// `pingu uninstall` before it calls `run`. They are listed in `usage` there.
+///
 /// A usage error prints usage to stderr and exits 2. Everything else,
 /// including a missing daemon, exits 0 and prints nothing. `pingu hook`
 /// never writes to stdout, because Claude Code can read a hook's stdout as a
@@ -56,10 +59,17 @@ public enum PinguCLI {
         usage: pingu send --event <kind> --title <text> [--body <text>] [--project <name>] [--source <name>]
                pingu send -
                pingu hook claude
-
+        \(platformUsage)
         kinds: \(EventKind.allCases.map(\.rawValue).joined(separator: ", "))
 
         """
+
+    #if os(macOS)
+        /// Commands the macOS `pingu` executable adds, which manage the launchd agent.
+        static let platformUsage = "       pingu install\n       pingu uninstall\n"
+    #else
+        static let platformUsage = ""
+    #endif
 
     /// Exit status for a usage error.
     public static let usageExitCode: Int32 = 2

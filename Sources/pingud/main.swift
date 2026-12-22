@@ -1,6 +1,10 @@
 import Foundation
 import PinguCore
 
+#if os(macOS)
+    import PinguMac
+#endif
+
 #if canImport(Darwin)
     import Darwin
 #elseif canImport(Glibc)
@@ -8,8 +12,8 @@ import PinguCore
 #endif
 
 // pingud: the pingu daemon. It reads the config once, then listens on the
-// socket until SIGINT or SIGTERM. Platform output handlers (the macOS
-// overlay, sounds) are added to `handlers` here.
+// socket until SIGINT or SIGTERM. On macOS it also shows the overlay and
+// plays sounds, so it runs AppKit's event loop on the main thread.
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -22,9 +26,11 @@ if let configError {
     StandardError.write("pingud: \(configURL.path): \(configError); using defaults")
 }
 
-let handlers: [any OutputHandler] = [
-    EventLogHandler(url: PinguPaths.eventLog(socket: socket))
-]
+let eventLog = PinguPaths.eventLog(socket: socket)
+var handlers: [any OutputHandler] = [EventLogHandler(url: eventLog)]
+#if os(macOS)
+    handlers.append(MacAlertHandler(config: config, eventLog: eventLog))
+#endif
 
 let daemon = PinguDaemon(socket: socket, config: config, handlers: handlers)
 let task = Task {
@@ -47,4 +53,8 @@ for signalNumber in [SIGINT, SIGTERM] {
     signalSources.append(source)
 }
 
-dispatchMain()
+#if os(macOS)
+    MacApp.run()
+#else
+    dispatchMain()
+#endif
