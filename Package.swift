@@ -27,6 +27,13 @@ let package = Package(
         // systemd user unit. It uses only Foundation and runs external tools,
         // so it should compile on macOS too.
         .target(name: "PinguLinux", dependencies: ["PinguCore", "PinguOverlay"]),
+        // The Linux overlay draws with GTK 4 and gtk4-layer-shell. The flake
+        // passes their compiler and linker flags (see gtkFlags in flake.nix),
+        // because SwiftPM cannot read them from nixpkgs' .pc files. Only
+        // pingud on Linux depends on it, so macOS never builds it.
+        .systemLibrary(name: "CGtk"),
+        .systemLibrary(name: "CGtkLayerShell"),
+        .target(name: "PinguLinuxOverlay", dependencies: ["PinguLinux", "CGtk", "CGtkLayerShell"]),
         .executableTarget(
             name: "pingu",
             dependencies: [
@@ -40,6 +47,7 @@ let package = Package(
                 "PinguCore",
                 .target(name: "PinguMac", condition: .when(platforms: [.macOS])),
                 .target(name: "PinguLinux", condition: .when(platforms: [.linux])),
+                .target(name: "PinguLinuxOverlay", condition: .when(platforms: [.linux])),
             ]),
         .testTarget(name: "PinguCoreTests", dependencies: ["PinguCore"]),
         .testTarget(name: "PinguMacTests", dependencies: ["PinguMac", "PinguCore"]),

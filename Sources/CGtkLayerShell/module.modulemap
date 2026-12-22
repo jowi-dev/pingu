@@ -1,0 +1,5 @@
+// gtk4-layer-shell, which places the overlay above other windows on Wayland.
+module CGtkLayerShell [system] {
+    header "shim.h"
+    export *
+}

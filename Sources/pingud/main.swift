@@ -5,6 +5,7 @@ import PinguCore
     import PinguMac
 #elseif os(Linux)
     import PinguLinux
+    import PinguLinuxOverlay
 #endif
 
 #if canImport(Darwin)
@@ -16,7 +17,8 @@ import PinguCore
 // pingud: the pingu daemon. It reads the config once, then listens on the
 // socket until SIGINT or SIGTERM. On macOS it also shows the overlay and
 // plays sounds, so it runs AppKit's event loop on the main thread. On Linux
-// it shows desktop notifications and plays sounds through external tools.
+// it shows the same overlay with GTK on a thread of its own, or desktop
+// notifications when the compositor lacks layer-shell.
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -37,7 +39,18 @@ var handlers: [any OutputHandler] = [EventLogHandler(url: eventLog)]
 #if os(macOS)
     handlers.append(MacAlertHandler(config: config, eventLog: eventLog))
 #elseif os(Linux)
-    handlers.append(LinuxAlertHandler(config: config, environment: environment))
+    // The overlay needs a Wayland compositor with layer-shell. Without one,
+    // events go to desktop notifications instead.
+    let overlay = LinuxOverlay.start(
+        mode: config.overlayMode, theme: .named(config.overlayTheme), eventLog: eventLog, environment: environment)
+    if overlay == nil {
+        StandardError.write("pingud: no display with layer-shell support; using desktop notifications")
+    }
+    var show: (@Sendable (Event) -> Void)?
+    if let overlay {
+        show = { overlay.show($0) }
+    }
+    handlers.append(LinuxAlertHandler(config: config, environment: environment, overlay: show))
 #endif
 // Each forward gets its own handler, and so its own queue, so a slow forward
 // delays only its own later events.

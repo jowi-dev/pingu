@@ -1,0 +1,6 @@
+// GTK 4 for the Linux overlay. The flake passes its compiler and linker
+// flags; see gtkFlags in flake.nix.
+module CGtk [system] {
+    header "shim.h"
+    export *
+}
