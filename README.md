@@ -129,7 +129,11 @@ The config file is a JSON object. Unknown keys are ignored. A missing file gives
   "events": { "session_start": false, "session_end": false },
   "repeat_window_seconds": 3,
   "overlay": { "mode": "stream", "theme": "default" },
-  "sound": { "enabled": true, "volume": 0.3, "names": { "error": "Funk", "task_complete": "" } }
+  "sound": { "enabled": true, "volume": 0.3, "names": { "error": "Funk", "task_complete": "" } },
+  "forward": [
+    { "command": "terminal-notifier -message done", "events": ["task_complete"] },
+    { "webhook": "https://ntfy.sh/my-topic" }
+  ]
 }
 ```
 
@@ -140,6 +144,12 @@ The config file is a JSON object. Unknown keys are ignored. A missing file gives
 - `sound.enabled` (default true) turns every sound on or off.
 - `sound.volume` (default 0.3) runs from 0 to 1.
 - `sound.names` picks a sound from `/System/Library/Sounds` for each kind, by name without the extension. An empty name silences that kind. By default `task_complete` plays Glass, `needs_input` Ping, `error` Basso, `job_done` Hero, and `context_limit` Pop. Session start and end are silent.
+- `forward` sends each delivered event somewhere else too. Each entry has either a `command` or a `webhook`, and an optional `events` list that limits it to those kinds. Unknown kind names in `events` are ignored.
+  - A `command` runs through `/bin/sh -c` and reads the event as one JSON line, ending in a newline, on stdin. Its stdout is discarded and its stderr goes to the daemon's stderr.
+  - A `webhook` gets an HTTP POST with the event JSON as the body and `Content-Type: application/json`. A status outside 200-299 counts as a failure. The URL must be http or https.
+  - A command or request that takes longer than 5 seconds fails, and the daemon kills the command. A failure is logged to stderr with the command or URL and the reason, never the event's content. The daemon does not retry it.
+  - Each forward handles its events one at a time, in order. A slow forward delays only its own later events, never the socket or other outputs.
+  - An invalid entry is skipped with a warning that names its index, and the rest of the config still loads. A `forward` value that is not a list makes the whole file invalid.
 
 ## Building
 
