@@ -25,12 +25,18 @@ let (config, configError) = PinguConfig.load(from: configURL)
 if let configError {
     StandardError.write("pingud: \(configURL.path): \(configError); using defaults")
 }
+for warning in config.warnings {
+    StandardError.write("pingud: \(configURL.path): \(warning)")
+}
 
 let eventLog = PinguPaths.eventLog(socket: socket)
 var handlers: [any OutputHandler] = [EventLogHandler(url: eventLog)]
 #if os(macOS)
     handlers.append(MacAlertHandler(config: config, eventLog: eventLog))
 #endif
+// Each forward gets its own handler, and so its own queue, so a slow forward
+// delays only its own later events.
+handlers += config.forwards.map { $0.makeHandler() }
 
 let daemon = PinguDaemon(socket: socket, config: config, handlers: handlers)
 let task = Task {
