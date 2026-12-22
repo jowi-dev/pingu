@@ -43,6 +43,11 @@ public struct PinguConfig: Equatable, Sendable {
     /// Sound names that replace the defaults, set by `sound.names`. An empty
     /// name silences that kind. Kinds not listed keep the platform default.
     public var soundNames: [EventKind: String]
+    /// Where else to send each delivered event, from the `forward` list.
+    public var forwards: [Forward]
+    /// Problems that did not stop the config from loading, such as a skipped
+    /// `forward` entry. The daemon logs each one at startup.
+    public var warnings: [String]
 
     public init(
         disabledKinds: Set<EventKind> = [],
@@ -51,7 +56,9 @@ public struct PinguConfig: Equatable, Sendable {
         overlayTheme: OverlayTheme = .standard,
         soundEnabled: Bool = true,
         soundVolume: Double = defaultSoundVolume,
-        soundNames: [EventKind: String] = [:]
+        soundNames: [EventKind: String] = [:],
+        forwards: [Forward] = [],
+        warnings: [String] = []
     ) {
         self.disabledKinds = disabledKinds
         self.repeatWindowSeconds = repeatWindowSeconds
@@ -60,6 +67,8 @@ public struct PinguConfig: Equatable, Sendable {
         self.soundEnabled = soundEnabled
         self.soundVolume = soundVolume
         self.soundNames = soundNames
+        self.forwards = forwards
+        self.warnings = warnings
     }
 
     public func isEnabled(_ kind: EventKind) -> Bool {
@@ -83,6 +92,10 @@ public struct PinguConfig: Equatable, Sendable {
 
     /// Parses config JSON. Throws `LoadError` when the JSON is not an object
     /// or a known key has the wrong type.
+    ///
+    /// An invalid entry inside the `forward` list does not throw. The entry
+    /// is skipped and a line naming its index and the reason goes into
+    /// `warnings`. A `forward` value that is not a list does throw.
     public static func parse(_ data: Data) throws -> PinguConfig {
         guard let object = try? JSONSerialization.jsonObject(with: data), let fields = object as? [String: Any]
         else {
@@ -114,6 +127,16 @@ public struct PinguConfig: Equatable, Sendable {
         }
         if let sound = fields["sound"] {
             try parseSound(sound, into: &config)
+        }
+        if let forward = fields["forward"] {
+            guard let entries = forward as? [Any] else { throw LoadError.invalidValue(key: "forward") }
+            for (index, entry) in entries.enumerated() {
+                do {
+                    config.forwards.append(try Forward.parse(entry: entry))
+                } catch {
+                    config.warnings.append("forward[\(index)] skipped: \(error)")
+                }
+            }
         }
         return config
     }
