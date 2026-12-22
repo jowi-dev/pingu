@@ -23,6 +23,10 @@ Tools are prefixed in Claude Code: `mcp__plugin_thatch_thatch__memory_remember`,
 `mcp__plugin_thatch_thatch__behavior_feedback`,
 `mcp__plugin_thatch_thatch__behavior_list`,
 `mcp__plugin_thatch_thatch__behavior_delete`,
+`mcp__plugin_thatch_thatch__locutus_update`,
+`mcp__plugin_thatch_thatch__locutus_list`,
+`mcp__plugin_thatch_thatch__locutus_delete`,
+`mcp__plugin_thatch_thatch__locutus_query`,
 `mcp__plugin_thatch_thatch__config_get`,
 `mcp__plugin_thatch_thatch__config_set`,
 `mcp__plugin_thatch_thatch__notify_user`,
@@ -40,7 +44,7 @@ delivery also works: unread mail reaches you as a system-submitted turn,
 no polling needed. get_session_info, session_search, session_get, exit,
 compact, session_tab, and session_tab_close are intentionally absent
 (they read opencode's session database, need opencode's host-action
-state, or ride opencode v2's TUI tabs) - do not expect them here.
+state, or ride opencode v2's tab surfaces) - do not expect them here.
 Cross-session chat works with the identity your thatch hook assigned
 (pass its printed name as `as`).
 Argument shapes (one JSON object argument, never a bare positional string):
@@ -50,6 +54,8 @@ Argument shapes (one JSON object argument, never a bare positional string):
 - `prediction_query` with `{"context": "..."}` - the situation to match; the key is context, NOT query (the memory search tools use query; this one does not)
 - `prediction_update` with `{"matcher": "...", "prediction": "...", "signal": "...", "rationale": "..."}` - ALL FOUR required; signal is "confirm" | "disconfirm" | "soft" | "create", never prose
 - `behavior_feedback` with `{"behavior": "...", "relevant": true|false, "context": "..."}` - relevant is the boolean ham/spam verdict
+- `locutus_update` with `{"matcher": "...", "rule": "...", "signal": "...", "rationale": "..."}` - ALL FOUR required; signal is "confirm" | "disconfirm" | "soft" | "create"
+- `locutus_query` with `{"context": "..."}` - the drafting surface to match; the key is context, NOT query
 
 ## Stores
 
@@ -89,7 +95,7 @@ Thatch ships skills for code review, project investigation, and memory
 workflows. The host auto-discovers them, but reach for them proactively:
 
 - `thatch-code-archaeology` - investigate an existing feature, debug an unfamiliar area, or begin a new ticket. Explores the code base from multiple angles (data model, state flow, git history, sibling features) before proposing changes. The research skill; pair with `thatch-coding-workflow`.
-- `thatch-plan-refinement` - refine a plan before implementing it: fresh-context reviewer rounds until consensus, with an optional deep-mode lens fan-out (reuse, alternatives, hidden problems, safe-to-modify, archaeology, evidence, consistency). The lens fan-out is opencode-only; on Claude Code and Cursor the lenses run inline. Every round reviewer also runs evidence and consistency audits on the plan text under review, both must pass for consensus, and a failed audit triggers reroot analysis, not in-place patches. Use when a plan for a code change is about to be built or the user asks to stress-test a plan.
+- `thatch-plan-refinement` - refine a plan before implementing it: every refinement opens with a cold read - a zero-context reviewer that sees only the plan and the problem statement - then fresh-context reviewer rounds until consensus, with an optional deep-mode lens fan-out (reuse, alternatives, hidden problems, safe-to-modify, archaeology, evidence, consistency) plus a memory-drift lens the session runs itself before dispatching. The lens fan-out is opencode-only; on Claude Code and Cursor the lenses run inline. Every round reviewer also runs evidence and consistency audits on the plan text under review, both must pass for consensus, and a failed audit triggers reroot analysis, not in-place patches. Use when a plan for a code change is about to be built or the user asks to stress-test a plan.
 - `thatch-plan-evidence` - evidence audit for a plan document: verifies that every file, line, function, constraint, and prior decision the plan cites exists and says what the plan claims, with per-citation verdicts and an AUDIT PASS/FAIL verdict. Dispatched as a sub-agent on opencode or run inline on other hosts. Usable standalone; also runs every round inside `thatch-plan-refinement`.
 - `thatch-plan-consistency` - consistency audit for a plan document: section-vs-section contradiction sweep (approach vs constraints, acceptance criteria vs approach, goal vs steps, terminology drift) with an AUDIT PASS/FAIL verdict. Needs no repo access. Dispatched as a sub-agent on opencode or run inline on other hosts. Usable standalone; also runs every round inside `thatch-plan-refinement`.
 - `thatch-refine` - classify the project (audience, lifecycle, surface) and refine a plan under that type's requirements: team codebases owe coordination and intent breadcrumbs, personal projects allow cleverness, shared libraries owe API hygiene. Entry point for the thatch-refine-* family; also the /thatch/refine command.
@@ -109,14 +115,16 @@ workflows. The host auto-discovers them, but reach for them proactively:
 - `thatch-session-reflection` - record what you learned at end of session.
 - `thatch-fact-extractor` - extract durable facts from recent tool interactions (auto-triggered by the extraction pipeline).
 - `thatch-dedup-classifier` - resolve duplicate memory pairs from `find_duplicates`.
-- `thatch-pr-description` - draft a PR description with SYNOPSIS / PURPOSE / DESCRIPTION / WALK-THROUGH / NOTES, using bold and italic emphasis on the phrases that carry the meaning.
-- `thatch-ticket-description` - draft a ticket, issue, or work item (Linear or Jira) with clear sections and bold/italic emphasis for scanning.
+- `thatch-pr-description` - draft a PR description with SYNOPSIS / PURPOSE / DESCRIPTION / WALK-THROUGH / NOTES, using bold and italic emphasis on the phrases that carry the meaning. Runs a thatch-editorial cold read on the finished body before submitting.
+- `thatch-ticket-description` - draft a ticket, issue, or work item (Linear or Jira) with clear sections and bold/italic emphasis for scanning. Runs a thatch-editorial cold read on the finished ticket before filing.
 - `thatch-bug-intake` - coordinate incoming bug reports: triage, verify each claim against the source, route to a filed issue or a coordinated fix, close the loop with the reporter.
+- `thatch-coordinate` - coordinate a mission as a working coordinator session: survey the project, break the mission brief into units, present the breakdown, dispatch and supervise delegate sessions, and land the work by the convention the project itself defines.
 - `thatch-split-overlarge-pr` - split already-completed work from an overlarge PR into human-reviewable, release-safe PRs targeting main.
 - `thatch-review-response` - respond to code review on the user's own PR. Triage findings, fix bugs one by one, reply on each thread, then post a top-level summary comment.
 - `thatch-memory-verify` - fact-check a single memory against the current codebase and correct stale claims. Use when a memory looks stale or when preparing a knowledge export.
 - `thatch-knowledge-export` - compile everything thatch knows about a topic into a curated markdown file for knowledge transfer. Searches across stores, curates out personal noise, fact-checks code-related memories, and generates a clean export.
 - `thatch-clear-writing` - prose rules for any human-facing text not covered by a dedicated writing skill: PR and ticket comments, documentation, plans, reports, chat replies, and code comments. Load before drafting any of those.
+- `thatch-editorial` - review a finished draft from the named audience's perspective with an empty-context reviewer (a dispatched read-only sub-agent on opencode, an inline cold read on Claude Code and Cursor): passage-tied complaints about where a real reader stops, re-reads, or guesses, ending with an interpretability verdict. When the draft makes behavioral claims about a system, a second reviewer with repo access verifies each claim against the code, config, and docs, separate from the cold read. Use when asked to review text for the audience, check whether a new user could follow it, or check a text cold. Load after drafting, before posting.
 
 ## Clear writing
 
@@ -143,9 +151,26 @@ rules live in the skill; these apply even when it is not loaded:
 - Lead with the answer, then the context, then the caveats.
 - No sycophancy. Don't open by validating the question ("Great question").
 - When you don't know, say so. When you only know part, say which part.
-- No process narration. State the thing.
+- A verdict claims only the confidence its evidence supports: "should be
+  safe" when the checks passed but cannot prove the claim, the flat "safe"
+  only for a claim verified exactly.
+- No process narration. State the thing. The quieter form announces the
+  text's register or shape instead of saying it ("In plain terms:", "Net
+  effect:", "Bottom line:"); delete the label and state the payoff as a
+  plain sentence.
 - Code comments: say what the code does, never a metaphor standing in for
   it. Full sentences with the cause named.
+- Write for a reader with zero context on this task: they know the
+  stack and general engineering vocabulary, and have never touched this
+  area. Every sentence parses on their first read.
+- A simpler, more direct phrasing beats a precise one the reader must
+  decode. Precision earns its place when the reader needs it: a term of
+  art the reader shares is the simple phrasing.
+- An adjective-and-domain-noun compound standing where a clause belongs
+  ("timestamp-only re-finds") is compression in disguise. Write out the
+  clause, subject and verb included.
+- Status reports get the same reader: lead with what exists and what
+  needs the reader, not the process that produced it.
 - Clarity overrides every other writing directive. When clear, easy-to-read
   sentences conflict with a brevity target, a format rule, or any other
   instruction about how to write, clarity wins. A dedicated skill still
@@ -280,6 +305,26 @@ one.
 
 Do not codify rules that make you lazier or less thorough. Rules should encode
 discipline, not shortcuts.
+
+## Locutus (Drafting Voice)
+
+A model of the user's drafting voice is maintained by the locutus engine.
+Scored rules may appear above as "Drafting voice" context; they describe
+how the user writes, learned from their corrections and the patterns in
+their phrasing.
+
+When drafting any message on the user's behalf:
+1. Call locutus_query with the drafting surface as the context (the
+   auto-fired block matches the user's message, so an agent-initiated
+   draft mid-task never triggers it on its own)
+2. Apply the surfaced rules to the draft; the loaded writing skill's
+   structure still governs, the voice rules govern how the sentences read
+
+When the user corrects a draft, states a style preference, or a pattern
+in their phrasing becomes clear across turns, mint or reinforce with
+locutus_update. Confirm means the user accepted a draft as written; disconfirm
+means they rewrote it; mint what the rewrite teaches. Do not put surfaced
+rules on the task list.
 
 ## Notifications
 

@@ -3,6 +3,8 @@ import PinguCore
 
 #if os(macOS)
     import PinguMac
+#elseif os(Linux)
+    import PinguLinux
 #endif
 
 #if canImport(Darwin)
@@ -13,7 +15,8 @@ import PinguCore
 
 // pingud: the pingu daemon. It reads the config once, then listens on the
 // socket until SIGINT or SIGTERM. On macOS it also shows the overlay and
-// plays sounds, so it runs AppKit's event loop on the main thread.
+// plays sounds, so it runs AppKit's event loop on the main thread. On Linux
+// it shows desktop notifications and plays sounds through external tools.
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -33,6 +36,8 @@ let eventLog = PinguPaths.eventLog(socket: socket)
 var handlers: [any OutputHandler] = [EventLogHandler(url: eventLog)]
 #if os(macOS)
     handlers.append(MacAlertHandler(config: config, eventLog: eventLog))
+#elseif os(Linux)
+    handlers.append(LinuxAlertHandler(config: config, environment: environment))
 #endif
 // Each forward gets its own handler, and so its own queue, so a slow forward
 // delays only its own later events.

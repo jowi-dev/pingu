@@ -19,14 +19,27 @@ let package = Package(
         // Its AppKit code sits inside `#if canImport(AppKit)`, so the target
         // still compiles elsewhere with only its Foundation-only logic.
         .target(name: "PinguMac", dependencies: ["PinguCore"]),
+        // PinguLinux holds the Linux desktop notifications, sounds, and
+        // systemd user unit. It uses only Foundation and runs external tools,
+        // so it should compile on macOS too.
+        .target(name: "PinguLinux", dependencies: ["PinguCore"]),
         .executableTarget(
             name: "pingu",
-            dependencies: ["PinguCore", .target(name: "PinguMac", condition: .when(platforms: [.macOS]))]),
+            dependencies: [
+                "PinguCore",
+                .target(name: "PinguMac", condition: .when(platforms: [.macOS])),
+                .target(name: "PinguLinux", condition: .when(platforms: [.linux])),
+            ]),
         .executableTarget(
             name: "pingud",
-            dependencies: ["PinguCore", .target(name: "PinguMac", condition: .when(platforms: [.macOS]))]),
+            dependencies: [
+                "PinguCore",
+                .target(name: "PinguMac", condition: .when(platforms: [.macOS])),
+                .target(name: "PinguLinux", condition: .when(platforms: [.linux])),
+            ]),
         .testTarget(name: "PinguCoreTests", dependencies: ["PinguCore"]),
         .testTarget(name: "PinguMacTests", dependencies: ["PinguMac", "PinguCore"]),
+        .testTarget(name: "PinguLinuxTests", dependencies: ["PinguLinux", "PinguCore"]),
     ],
     swiftLanguageModes: [.v6]
 )

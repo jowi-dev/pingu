@@ -13,13 +13,9 @@ public enum SoundChoice {
         .contextLimit: "Pop",
     ]
 
-    /// The sound name for `kind`, or nil when the kind plays nothing.
-    /// `sound.names` in the config wins over the defaults, and an empty name
-    /// silences the kind. `sound.enabled: false` silences every kind.
+    /// The sound name for `kind`, or nil when the kind plays nothing. See
+    /// `PinguConfig.soundName(for:defaults:)`.
     public static func name(for kind: EventKind, config: PinguConfig) -> String? {
-        guard config.soundEnabled else { return nil }
-        let name = config.soundNames[kind] ?? defaults[kind]
-        guard let name, !name.isEmpty else { return nil }
-        return name
+        config.soundName(for: kind, defaults: defaults)
     }
 }

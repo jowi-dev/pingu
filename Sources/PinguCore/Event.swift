@@ -11,6 +11,20 @@ public enum EventKind: String, Codable, CaseIterable, Sendable {
     case sessionStart = "session_start"
     case sessionEnd = "session_end"
     case contextLimit = "context_limit"
+
+    /// The short tag shown for this kind. OK, WAIT, FAIL, and DONE come from
+    /// the overlay design. Context limit shows WARN, and session start and
+    /// end show INFO.
+    public var tag: String {
+        switch self {
+        case .taskComplete: "OK"
+        case .needsInput: "WAIT"
+        case .error: "FAIL"
+        case .jobDone: "DONE"
+        case .contextLimit: "WARN"
+        case .sessionStart, .sessionEnd: "INFO"
+        }
+    }
 }
 
 /// What click-to-focus needs to find the terminal an event came from.

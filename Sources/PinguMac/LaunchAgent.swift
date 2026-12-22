@@ -32,33 +32,9 @@ public struct LaunchAgent: Sendable {
         environment.filter { passedVariables.contains($0.key) && !$0.value.isEmpty }
     }
 
-    /// Finds `pingud` in the directory that holds the running `pingu`.
-    ///
-    /// `executable` is the path the process was started with. A bare name is
-    /// looked up on `PATH`. Symlinks are kept, so a Nix profile path such as
-    /// `~/.nix-profile/bin/pingud` keeps working after an upgrade. Returns nil
-    /// when no `pingud` is there.
+    /// Finds `pingud` next to the running `pingu`. See `PinguPaths.daemon(executable:environment:)`.
     public static func daemonPath(executable: String, environment: [String: String]) -> String? {
-        let manager = FileManager.default
-        let directories: [String]
-        if executable.contains("/") {
-            let absolute =
-                executable.hasPrefix("/")
-                ? executable : manager.currentDirectoryPath + "/" + executable
-            directories = [(absolute as NSString).deletingLastPathComponent]
-        } else {
-            let path = environment["PATH"] ?? ""
-            directories = path.split(separator: ":").map(String.init).filter {
-                manager.isExecutableFile(atPath: $0 + "/" + executable)
-            }
-        }
-        for directory in directories {
-            let candidate = (directory as NSString).appendingPathComponent("pingud")
-            if manager.fileExists(atPath: candidate) {
-                return candidate
-            }
-        }
-        return nil
+        PinguPaths.daemon(executable: executable, environment: environment)
     }
 
     /// The agent's property list in XML form.

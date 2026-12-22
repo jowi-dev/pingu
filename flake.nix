@@ -2,8 +2,9 @@
   description = "pingu: a notification daemon and CLI for Claude Code, tskmstr, and other tools";
 
   inputs = {
-    # Today this input supplies only `lib`. Non-Swift tools that later
-    # tickets add come from here, so they can move without moving Swift.
+    # This input supplies `lib` and the non-Swift tools pingud runs on Linux:
+    # notify-send, pw-play, and the freedesktop sound theme. They can move
+    # without moving Swift.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     # Swift comes from its own pinned nixpkgs input. The package and the dev
     # shell also take their stdenv, mkShell, and helper scripts from this
@@ -15,9 +16,11 @@
   outputs =
     { self, nixpkgs, nixpkgs-swift }:
     let
-      systems = [ "aarch64-darwin" ];
+      systems = [ "aarch64-darwin" "x86_64-linux" "aarch64-linux" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
 
+      # The Linux systems build the same CLI and daemon. The overlay, sounds,
+      # and launchd agent in PinguMac exist only on macOS.
       # The dev shell and the package both take Swift from this set, so they
       # always build with the same compiler. Foundation and XCTest ship inside
       # this Swift SDK, so they are not listed as separate inputs.
@@ -50,6 +53,8 @@
         system:
         let
           swiftPackages = swiftFor system;
+          pkgs = nixpkgs.legacyPackages.${system};
+          isLinux = pkgs.stdenv.hostPlatform.isLinux;
         in
         {
           default = self.packages.${system}.pingu;
@@ -61,13 +66,24 @@
             nativeBuildInputs = [
               swiftPackages.swift
               swiftPackages.swiftpm
-            ];
+            ] ++ pkgs.lib.optional isLinux pkgs.makeWrapper;
 
             installPhase = ''
               runHook preInstall
               binPath="$(swiftpmBinPath)"
               install -Dm755 "$binPath/pingu" "$out/bin/pingu"
               install -Dm755 "$binPath/pingud" "$out/bin/pingud"
+            ''
+            # On Linux, pingud runs notify-send and pw-play and looks up sounds
+            # in XDG_DATA_DIRS. The wrapper supplies all three, so the systemd
+            # unit works without them installed. The desktop's own PATH and
+            # sound themes come first.
+            + pkgs.lib.optionalString isLinux ''
+              wrapProgram "$out/bin/pingud" \
+                --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.libnotify pkgs.pipewire ]} \
+                --suffix XDG_DATA_DIRS : ${pkgs.sound-theme-freedesktop}/share
+            ''
+            + ''
               runHook postInstall
             '';
 
@@ -93,7 +109,13 @@
           # swift-testing instead. This wrapper adds --disable-xctest to
           # `swift test` unless the caller already chose an XCTest flag, and
           # passes every other command through unchanged.
+          #
+          # On Linux, swift-testing records a backtrace each time Swift code
+          # throws. When a cancelled Task.sleep throws on a Dispatch worker
+          # thread, libgcc's unwinder crashes with SIGSEGV and takes the
+          # test runner down. The wrapper turns that recording off on Linux.
           swiftWrapper = pkgs.writeShellScriptBin "swift" ''
+            ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "export SWT_SWIFT_ERROR_BACKTRACING_ENABLED=0"}
             real=${swiftPackages.swift}/bin/swift
             if [ "''${1-}" = test ]; then
               case " $* " in
