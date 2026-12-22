@@ -7,6 +7,7 @@
     @MainActor
     public final class OverlayController {
         private let mode: PinguConfig.OverlayMode
+        private let theme: OverlayTheme
         private let header: String
         private var stack = OverlayStack()
         private var panels: [OverlayPanel] = []
@@ -14,9 +15,11 @@
 
         /// - Parameters:
         ///   - mode: stream or one-line.
+        ///   - theme: the colors and effects to draw with.
         ///   - eventLog: the event log, named in the stream panel's header.
-        public init(mode: PinguConfig.OverlayMode, eventLog: URL) {
+        public init(mode: PinguConfig.OverlayMode, theme: OverlayTheme, eventLog: URL) {
             self.mode = mode
+            self.theme = theme
             header = "$ tail -f " + (eventLog.path as NSString).abbreviatingWithTildeInPath
         }
 
@@ -46,7 +49,7 @@
         /// opens, so screens plugged in while it was closed are included.
         private func makePanels() {
             panels = NSScreen.screens.map { screen in
-                OverlayPanel(screen: screen, mode: mode, header: header) { [weak self] event in
+                OverlayPanel(screen: screen, mode: mode, theme: theme, header: header) { [weak self] event in
                     TerminalFocuser.focus(event.session)
                     // The click is still being handled by one of the panels, so
                     // they are released on the next turn of the run loop.
@@ -76,12 +79,12 @@
         private let content: OverlayView
 
         init(
-            screen: NSScreen, mode: PinguConfig.OverlayMode, header: String,
+            screen: NSScreen, mode: PinguConfig.OverlayMode, theme: OverlayTheme, header: String,
             onClick: @escaping @MainActor (Event) -> Void
         ) {
             overlayScreen = screen
             self.mode = mode
-            content = OverlayView(mode: mode, header: header, onClick: onClick)
+            content = OverlayView(mode: mode, theme: theme, header: header, onClick: onClick)
             super.init(
                 contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             level = .statusBar

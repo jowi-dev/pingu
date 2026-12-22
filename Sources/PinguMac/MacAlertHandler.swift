@@ -10,10 +10,11 @@
         private let sounds: SoundPlayer
 
         /// - Parameters:
-        ///   - config: the daemon's settings, which pick the overlay mode and sounds.
+        ///   - config: the daemon's settings, which pick the overlay mode, theme, and sounds.
         ///   - eventLog: the event log, named in the stream panel's header.
         public init(config: PinguConfig, eventLog: URL) {
-            overlay = OverlayController(mode: config.overlayMode, eventLog: eventLog)
+            overlay = OverlayController(
+                mode: config.overlayMode, theme: .named(config.overlayTheme), eventLog: eventLog)
             sounds = SoundPlayer(config: config)
         }
 

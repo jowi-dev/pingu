@@ -25,17 +25,22 @@ public struct OverlayTag: Equatable, Sendable {
         self.color = color
     }
 
-    /// The tag for `kind`. OK, WAIT, FAIL, and DONE come from the overlay
-    /// design. Context limit uses WAIT's amber as WARN, and session start
-    /// and end show a gray INFO.
-    public init(_ kind: EventKind) {
+    /// The tag for `kind`, colored by `theme`. OK, WAIT, FAIL, and DONE come
+    /// from the overlay design. Context limit shows WARN, and session start
+    /// and end show INFO.
+    public init(_ kind: EventKind, theme: OverlayTheme = .named(.standard)) {
+        self.init(text: Self.text(kind), color: theme.tagColor(kind))
+    }
+
+    /// The tag's text for `kind`.
+    public static func text(_ kind: EventKind) -> String {
         switch kind {
-        case .taskComplete: self.init(text: "OK", color: RGB(hex: 0x3ecf8e))
-        case .needsInput: self.init(text: "WAIT", color: RGB(hex: 0xf5b74f))
-        case .error: self.init(text: "FAIL", color: RGB(hex: 0xff6b6b))
-        case .jobDone: self.init(text: "DONE", color: RGB(hex: 0x7fb2ff))
-        case .contextLimit: self.init(text: "WARN", color: RGB(hex: 0xf5b74f))
-        case .sessionStart, .sessionEnd: self.init(text: "INFO", color: RGB(hex: 0x9a9a9a))
+        case .taskComplete: "OK"
+        case .needsInput: "WAIT"
+        case .error: "FAIL"
+        case .jobDone: "DONE"
+        case .contextLimit: "WARN"
+        case .sessionStart, .sessionEnd: "INFO"
         }
     }
 }
@@ -52,6 +57,8 @@ public struct OverlayLine: Equatable, Sendable {
     /// The local time as `HH:mm:ss`, or `--:--:--` when the event's time
     /// is missing or does not parse.
     public var time: String
+    /// The event's kind, which picks the tag's shape in a theme.
+    public var kind: EventKind
     public var tag: OverlayTag
     /// The project, or `-` when the event names none.
     public var project: String
@@ -59,9 +66,12 @@ public struct OverlayLine: Equatable, Sendable {
     /// The title, then `: ` and the body when there is one, on one line.
     public var message: String
 
-    public init(_ event: Event, timeZone: TimeZone = .current) {
+    /// - Parameters:
+    ///   - theme: colors the tag. Defaults to the standard theme.
+    public init(_ event: Event, theme: OverlayTheme = .named(.standard), timeZone: TimeZone = .current) {
         time = Self.clockTime(event.time, timeZone: timeZone)
-        tag = OverlayTag(event.event)
+        kind = event.event
+        tag = OverlayTag(event.event, theme: theme)
         project = event.project.flatMap { $0.isEmpty ? nil : $0 } ?? "-"
         source = event.source
         var text = event.title

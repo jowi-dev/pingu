@@ -40,6 +40,11 @@ Both modes behave the same way:
 
 The overlay uses JetBrains Mono when it is installed and the system monospace font otherwise.
 
+`overlay.theme` in the config file (see [Files](#files)) picks the overlay's colors:
+
+- **`default`** draws white text on a black panel, with a different color for each tag, as in the table above.
+- **`amber-crt`** looks like an old amber phosphor monitor. It draws all text, tags, and the panel border in amber (`#ffb000`) on near-black (`#0e0a04`). Text has a soft glow, and the panel has faint scan lines and darker edges. Because every tag is the same color, the tag's shape shows how urgent it is: WAIT, FAIL, and WARN are inverted (dark text on an amber block), and OK, DONE, and INFO are drawn in brackets, as `[OK]`. This applies in both modes.
+
 ## Installing
 
 `pingu install` writes a LaunchAgent at `~/Library/LaunchAgents/dev.jowi.pingud.plist` and loads it. launchd starts `pingud` at once and at every login, and restarts it if it crashes. The agent runs the `pingud` that sits next to the `pingu` you ran, so run `pingu install` from a stable path such as `~/.nix-profile/bin/pingu`, not from a Nix store path that garbage collection can delete. If `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, or `PINGU_SOCKET` is set, the agent passes the same value to the daemon. The daemon's stderr goes to `pingud.log` next to the socket.
@@ -123,7 +128,7 @@ The config file is a JSON object. Unknown keys are ignored. A missing file gives
 {
   "events": { "session_start": false, "session_end": false },
   "repeat_window_seconds": 3,
-  "overlay": { "mode": "stream" },
+  "overlay": { "mode": "stream", "theme": "default" },
   "sound": { "enabled": true, "volume": 0.3, "names": { "error": "Funk", "task_complete": "" } }
 }
 ```
@@ -131,6 +136,7 @@ The config file is a JSON object. Unknown keys are ignored. A missing file gives
 - `events` turns kinds on or off. Kinds that are not listed are on.
 - `repeat_window_seconds` (default 3) collapses repeats. Two events repeat when they share a source, kind, project, and terminal (the session tty, or the cwd when there is no tty). The daemon delivers a repeat only after the window has passed.
 - `overlay.mode` is `stream` (the default) or `line`. See [Overlay](#overlay).
+- `overlay.theme` is `default` (the default) or `amber-crt`. See [Overlay](#overlay).
 - `sound.enabled` (default true) turns every sound on or off.
 - `sound.volume` (default 0.3) runs from 0 to 1.
 - `sound.names` picks a sound from `/System/Library/Sounds` for each kind, by name without the extension. An empty name silences that kind. By default `task_complete` plays Glass, `needs_input` Ping, `error` Basso, `job_done` Hero, and `context_limit` Pop. Session start and end are silent.
@@ -147,7 +153,7 @@ nix build                    # release build; binaries land in result/bin
 
 The flake pins Swift through its own `nixpkgs-swift` input. Everything the build uses today comes from that input, so `nix flake update nixpkgs-swift` moves Swift and the rest of the build together. The main `nixpkgs` input supplies only `lib` for now; non-Swift tools added later come from it, so they can move without moving Swift. The flake also patches nixpkgs' swift-testing so its macro plugin loads on macOS releases older than the SDK. The first build compiles part of the Swift toolchain from source and can take a long time.
 
-The code is split into two modules. `PinguCore` holds everything that also builds on Linux: the event format, the Claude hook mapping, routing, the socket, and the daemon. `PinguMac` holds the macOS overlay, sounds, click-to-focus, and launchd agent. Its logic that needs no screen, such as line formatting, dimming, the focus decision, and the plist, is unit tested. The drawing is checked by eye.
+The code is split into two modules. `PinguCore` holds everything that also builds on Linux: the event format, the Claude hook mapping, routing, the socket, and the daemon. `PinguMac` holds the macOS overlay, sounds, click-to-focus, and launchd agent. Its logic that needs no screen, such as line formatting, dimming, theme colors and contrast, the focus decision, and the plist, is unit tested. The drawing is checked by eye.
 
 ## License
 
