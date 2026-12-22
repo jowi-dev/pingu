@@ -69,17 +69,19 @@ public enum LinuxSound {
     }
 }
 
-/// The Linux output handler: shows a desktop notification with `notify-send`
-/// and plays a sound with PipeWire's `pw-play` for each event.
+/// The Linux output handler: shows each event in the overlay, or in a desktop
+/// notification with `notify-send` when there is no overlay, and plays a
+/// sound with PipeWire's `pw-play`.
 ///
 /// Unlike the macOS overlay, it cannot tell whether the event's terminal has
-/// focus, because Wayland does not let other programs ask. It notifies for
-/// every event, and clicking a notification does not focus the terminal.
+/// focus, because Wayland does not let other programs ask. It shows every
+/// event, and clicking one does not focus the terminal.
 public struct LinuxAlertHandler: OutputHandler {
     private let config: PinguConfig
     private let environment: [String: String]
     private let fileExists: @Sendable (String) -> Bool
     private let run: @Sendable ([String]) -> Void
+    private let overlay: (@Sendable (Event) -> Void)?
     private let log: @Sendable (String) -> Void
 
     /// - Parameters:
@@ -89,22 +91,30 @@ public struct LinuxAlertHandler: OutputHandler {
     ///   - run: starts a command, given as program name and arguments, and
     ///     does not wait for it. By default it runs the program from `PATH`.
     ///   - log: where a missing sound is reported, stderr by default.
+    ///   - overlay: shows an event in the on-screen overlay, or nil to use
+    ///     desktop notifications instead.
     public init(
         config: PinguConfig,
         environment: [String: String],
         fileExists: @escaping @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
         run: @escaping @Sendable ([String]) -> Void = LinuxAlertHandler.runDetached,
-        log: @escaping @Sendable (String) -> Void = StandardError.write
+        log: @escaping @Sendable (String) -> Void = StandardError.write,
+        overlay: (@Sendable (Event) -> Void)? = nil
     ) {
         self.config = config
         self.environment = environment
         self.fileExists = fileExists
         self.run = run
         self.log = log
+        self.overlay = overlay
     }
 
     public func handle(_ event: Event) async {
-        run(["notify-send"] + LinuxNotification.arguments(for: event))
+        if let overlay {
+            overlay(event)
+        } else {
+            run(["notify-send"] + LinuxNotification.arguments(for: event))
+        }
         guard let name = config.soundName(for: event.event, defaults: LinuxSound.defaults) else { return }
         guard let file = LinuxSound.file(named: name, environment: environment, fileExists: fileExists) else {
             log("pingud: no sound file for \(name)")

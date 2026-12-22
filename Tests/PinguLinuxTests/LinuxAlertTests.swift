@@ -82,6 +82,18 @@ final class CommandLog: @unchecked Sendable {
         ])
     }
 
+    @Test func overlayReplacesNotificationButSoundStillPlays() async {
+        let log = CommandLog()
+        let shown = CommandLog()
+        let handler = LinuxAlertHandler(
+            config: PinguConfig(), environment: [:],
+            fileExists: { $0 == "/usr/share/sounds/freedesktop/stereo/complete.oga" }, run: log.run,
+            overlay: { shown.run([$0.title]) })
+        await handler.handle(event)
+        #expect(shown.commands == [["Done"]])
+        #expect(log.commands.map(\.first) == ["pw-play"])
+    }
+
     @Test func silentKindOrMissingFileOnlyNotifies() async {
         let log = CommandLog()
         let handler = LinuxAlertHandler(
