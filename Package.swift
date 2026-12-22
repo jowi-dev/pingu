@@ -15,14 +15,18 @@ let package = Package(
         // PinguCore must build on Linux. It may import only Foundation,
         // Dispatch, and the C library. macOS-only code belongs in PinguMac.
         .target(name: "PinguCore"),
+        // PinguOverlay holds the overlay logic that needs no screen: line
+        // formatting, dimming, themes, and the event stack. It uses only
+        // Foundation, so the macOS and Linux overlays share it.
+        .target(name: "PinguOverlay", dependencies: ["PinguCore"]),
         // PinguMac holds the macOS overlay, sounds, focus, and launchd agent.
         // Its AppKit code sits inside `#if canImport(AppKit)`, so the target
         // still compiles elsewhere with only its Foundation-only logic.
-        .target(name: "PinguMac", dependencies: ["PinguCore"]),
+        .target(name: "PinguMac", dependencies: ["PinguCore", "PinguOverlay"]),
         // PinguLinux holds the Linux desktop notifications, sounds, and
         // systemd user unit. It uses only Foundation and runs external tools,
         // so it should compile on macOS too.
-        .target(name: "PinguLinux", dependencies: ["PinguCore"]),
+        .target(name: "PinguLinux", dependencies: ["PinguCore", "PinguOverlay"]),
         .executableTarget(
             name: "pingu",
             dependencies: [
