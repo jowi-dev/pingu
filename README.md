@@ -1,8 +1,8 @@
 # pingu
 
-pingu is a small notification daemon for macOS and Linux. Claude Code, tskmstr, and any other tool can send it events. On macOS, pingu shows each event on screen in a terminal-style overlay. On Linux, it shows a desktop notification. On both, it can play a short sound or run a command.
+pingu is a small notification daemon for macOS and Linux. Claude Code, tskmstr, and any other tool can send it events. pingu shows each event on screen in a terminal-style overlay and can play a short sound or run a command.
 
-Status: early. The daemon, the CLI, routing, the event log, the on-screen overlay, sounds, and the launchd agent work. On Linux, notifications, sounds, and the systemd user unit work. See [Linux](#linux) for what differs there.
+Status: early. The daemon, the CLI, routing, the event log, the on-screen overlay, sounds, and the launchd agent work. On Linux, the overlay, sounds, and the systemd user unit work. See [Linux](#linux) for what differs there.
 
 ## How it works
 
@@ -61,17 +61,18 @@ On Linux, the same two commands manage a systemd user unit at `~/.config/systemd
 
 ## Linux
 
-On Linux, `pingud` runs `notify-send` for each event, and the desktop's notification server draws it. Plasma, GNOME Shell, mako, dunst, and other servers work. The summary reads like `WAIT pingu: Permission needed`, and the body holds the event's body and source. Session start and end use low urgency, and every other kind uses normal urgency. The notification asks to close after 4 seconds, but some servers ignore that request.
+On Linux, `pingud` draws the same overlay as on macOS, in both modes and both themes, with GTK 4. It uses gtk4-layer-shell to put the overlay above other windows without taking keyboard focus. Stream mode draws the panel near the top of every screen, and one-line mode draws the bar along the bottom edge, above any panel the desktop reserves there. KDE Plasma, Sway, Hyprland, and other compositors that support the layer-shell protocol work. Clicking the overlay closes it.
+
+GNOME does not support layer-shell, and an X11 session has no compositor to ask. There, `pingud` logs that it has no layer-shell display and runs `notify-send` for each event instead, and the desktop's notification server draws it. The summary reads like `WAIT pingu: Permission needed`, and the body holds the event's body and source. Session start and end use low urgency, and every other kind uses normal urgency. The notification asks to close after 4 seconds, but some servers ignore that request.
 
 Sounds play through PipeWire's `pw-play`. `sound.names` takes a name from the freedesktop sound theme or an absolute path to a sound file. pingud looks up a name as `sounds/freedesktop/stereo/<name>.oga` (or `.ogg`, or `.wav`) in each directory of `XDG_DATA_DIRS`. By default `task_complete` plays `complete`, `needs_input` `message-new-instant`, `error` `dialog-error`, `job_done` `bell`, and `context_limit` `dialog-warning`.
 
-The package that `nix build` makes wraps `pingud` so that `notify-send`, `pw-play`, and the freedesktop sound theme are always found. Copies of these tools already on your `PATH`, and sound themes already in your `XDG_DATA_DIRS`, take priority.
+The package that `nix build` makes wraps `pingud` so that GTK's runtime files, `notify-send`, `pw-play`, and the freedesktop sound theme are always found. Copies of these tools already on your `PATH`, and sound themes already in your `XDG_DATA_DIRS`, take priority.
 
 These macOS features are missing on Linux:
 
-- **No overlay.** Notifications replace the terminal-style overlay, so `overlay.mode` and `overlay.theme` have no effect.
-- **No focus check.** Wayland does not let a program ask which window has focus. pingud notifies for every event, even when the event's terminal has focus.
-- **No click-to-focus.** Clicking a notification does not bring the terminal to the front.
+- **No focus check.** Wayland does not let a program ask which window has focus. pingud shows every event, even when the event's terminal has focus.
+- **No click-to-focus.** Clicking the overlay closes it but does not bring the terminal to the front.
 
 ## Claude Code hooks
 
@@ -178,9 +179,9 @@ nix develop -c swift test    # run the tests
 nix build                    # release build; binaries land in result/bin
 ```
 
-The flake pins Swift through its own `nixpkgs-swift` input. Everything the build uses today comes from that input, so `nix flake update nixpkgs-swift` moves Swift and the rest of the build together. The main `nixpkgs` input supplies `lib` and the tools the Linux package wraps `pingud` with, so they can move without moving Swift. The flake also patches nixpkgs' swift-testing so its macro plugin loads on macOS releases older than the SDK. On Linux, the dev shell turns off swift-testing's backtrace on throw, which crashes the test runner there. The first build compiles part of the Swift toolchain from source and can take a long time.
+The flake pins Swift through its own `nixpkgs-swift` input. Everything the build uses today comes from that input, so `nix flake update nixpkgs-swift` moves Swift and the rest of the build together. The main `nixpkgs` input supplies `lib` and the tools the Linux package wraps `pingud` with, so they can move without moving Swift. The flake also patches nixpkgs' swift-testing so its macro plugin loads on macOS releases older than the SDK. On Linux, the dev shell turns off swift-testing's backtrace on throw, which crashes the test runner there. The Linux overlay links GTK 4 and gtk4-layer-shell, which also come from the `nixpkgs-swift` input so they share Swift's glibc. SwiftPM cannot read their compiler and linker flags from nixpkgs' `.pc` files. The dev shell's `swift` wrapper and the package build therefore get the flags from `pkg-config` and pass them with `-Xcc` and `-Xlinker`. A plain `swift build` outside the dev shell fails to find `gtk/gtk.h`. The first build compiles part of the Swift toolchain from source and can take a long time.
 
-The code is split into three modules. `PinguCore` holds everything that builds on both platforms: the event format, the Claude hook mapping, routing, the socket, and the daemon. `PinguMac` holds the macOS overlay, sounds, click-to-focus, and launchd agent. Its logic that needs no screen, such as line formatting, dimming, theme colors and contrast, the focus decision, and the plist, is unit tested. The drawing is checked by eye. `PinguLinux` holds the Linux notifications, sounds, and systemd unit. It uses only Foundation and runs external tools, so it should build on macOS too.
+The code is split into five modules. `PinguCore` holds everything that builds on both platforms: the event format, the Claude hook mapping, routing, the socket, and the daemon. `PinguOverlay` holds the overlay logic that needs no screen and that both platforms share: line formatting, dimming, theme colors and contrast, and the event stack. `PinguMac` holds the macOS overlay drawing, sounds, click-to-focus, and launchd agent. `PinguLinux` holds the Linux notifications, sounds, systemd unit, and the Pango markup for overlay rows. It uses only Foundation and runs external tools, so it should build on macOS too. `PinguLinuxOverlay` draws the Linux overlay with GTK and builds only on Linux. The logic that needs no screen is unit tested, including the focus decision and the plist. The drawing is checked by eye on both platforms.
 
 ## License
 

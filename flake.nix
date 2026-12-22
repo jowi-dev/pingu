@@ -19,8 +19,8 @@
       systems = [ "aarch64-darwin" "x86_64-linux" "aarch64-linux" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
 
-      # The Linux systems build the same CLI and daemon. The overlay, sounds,
-      # and launchd agent in PinguMac exist only on macOS.
+      # The Linux systems build the same CLI and daemon. Linux draws the overlay
+      # with GTK instead of AppKit and runs pingud under systemd, not launchd.
       # The dev shell and the package both take Swift from this set, so they
       # always build with the same compiler. Foundation and XCTest ship inside
       # this Swift SDK, so they are not listed as separate inputs.
