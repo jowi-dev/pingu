@@ -3,6 +3,8 @@ import PinguCore
 
 #if os(macOS)
     import PinguMac
+#elseif os(Linux)
+    import PinguLinux
 #endif
 
 #if canImport(Darwin)
@@ -37,6 +39,24 @@ let io = PinguCLI.IO.process
     if let status = LaunchAgentCommand.run(
         arguments, io: io, daemonPath: daemonPath, userID: getuid(), launchctl: launchctl)
     {
+        exit(status)
+    }
+#elseif os(Linux)
+    // `pingu install` and `pingu uninstall` manage the systemd user unit.
+    let systemctl: ([String]) -> Int32 = { systemctlArguments in
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["systemctl"] + systemctlArguments
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus
+        } catch {
+            return 1
+        }
+    }
+    let daemonPath = PinguPaths.daemon(executable: CommandLine.arguments[0], environment: io.environment)
+    if let status = SystemdUnitCommand.run(arguments, io: io, daemonPath: daemonPath, systemctl: systemctl) {
         exit(status)
     }
 #endif

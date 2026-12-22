@@ -64,8 +64,9 @@ public enum PinguCLI {
 
         """
 
-    #if os(macOS)
-        /// Commands the macOS `pingu` executable adds, which manage the launchd agent.
+    #if os(macOS) || os(Linux)
+        /// Commands the macOS and Linux `pingu` executables add, which manage the
+        /// launchd agent or the systemd user unit.
         static let platformUsage = "       pingu install\n       pingu uninstall\n"
     #else
         static let platformUsage = ""
