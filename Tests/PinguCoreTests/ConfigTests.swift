@@ -7,6 +7,22 @@ import Testing
         let config = PinguConfig()
         #expect(EventKind.allCases.allSatisfy(config.isEnabled))
         #expect(config.repeatWindowSeconds == 3)
+        #expect(config.overlayMode == .stream)
+        #expect(config.soundEnabled)
+        #expect(config.soundVolume == PinguConfig.defaultSoundVolume)
+        #expect(config.soundNames.isEmpty)
+    }
+
+    @Test func parsesOverlayAndSound() throws {
+        let json = #"""
+            {"overlay":{"mode":"line"},
+             "sound":{"enabled":false,"volume":0.5,"names":{"error":"Funk","task_complete":"","made_up":"x"}}}
+            """#
+        let config = try PinguConfig.parse(Data(json.utf8))
+        #expect(config.overlayMode == .line)
+        #expect(!config.soundEnabled)
+        #expect(config.soundVolume == 0.5)
+        #expect(config.soundNames == [.error: "Funk", .taskComplete: ""], "an unknown kind is ignored")
     }
 
     @Test func parsesEventTogglesAndWindow() throws {
@@ -19,7 +35,7 @@ import Testing
     }
 
     @Test func ignoresUnknownKeysAndKinds() throws {
-        let json = #"{"overlay":{"mode":"bar"},"events":{"made_up":false},"forward":[]}"#
+        let json = #"{"overlay":{"theme":"crt"},"sound":{"pitch":2},"events":{"made_up":false},"forward":[]}"#
         #expect(try PinguConfig.parse(Data(json.utf8)) == PinguConfig())
     }
 
@@ -30,6 +46,12 @@ import Testing
         #"{"events":{"error":"no"}}"#,
         #"{"repeat_window_seconds":"3"}"#,
         #"{"repeat_window_seconds":-1}"#,
+        #"{"overlay":"line"}"#,
+        #"{"overlay":{"mode":"bar"}}"#,
+        #"{"sound":{"enabled":"yes"}}"#,
+        #"{"sound":{"volume":1.5}}"#,
+        #"{"sound":{"volume":-0.1}}"#,
+        #"{"sound":{"names":{"error":3}}}"#,
     ])
     func rejectsInvalidConfig(_ json: String) {
         #expect(throws: PinguConfig.LoadError.self) { try PinguConfig.parse(Data(json.utf8)) }
