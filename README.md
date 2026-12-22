@@ -15,6 +15,8 @@ Status: early. The daemon, the CLI, routing, the event log, the on-screen overla
 
 The default overlay is a log-tail panel: one monospace line per event, with a colored tag for each kind.
 
+![The stream-mode overlay showing four events: OK, WAIT, FAIL, and DONE](docs/overlay-stream.png)
+
 | Tag  | Meaning            |
 |------|--------------------|
 | OK   | task complete      |
