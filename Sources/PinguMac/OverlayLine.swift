@@ -34,14 +34,7 @@ public struct OverlayTag: Equatable, Sendable {
 
     /// The tag's text for `kind`.
     public static func text(_ kind: EventKind) -> String {
-        switch kind {
-        case .taskComplete: "OK"
-        case .needsInput: "WAIT"
-        case .error: "FAIL"
-        case .jobDone: "DONE"
-        case .contextLimit: "WARN"
-        case .sessionStart, .sessionEnd: "INFO"
-        }
+        kind.tag
     }
 }
 

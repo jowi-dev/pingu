@@ -71,6 +71,16 @@ public struct PinguConfig: Equatable, Sendable {
         self.warnings = warnings
     }
 
+    /// The sound name for `kind`, or nil when the kind plays nothing.
+    /// `sound.names` wins over the platform's `defaults`, and an empty name
+    /// silences the kind. `sound.enabled: false` silences every kind.
+    public func soundName(for kind: EventKind, defaults: [EventKind: String]) -> String? {
+        guard soundEnabled else { return nil }
+        let name = soundNames[kind] ?? defaults[kind]
+        guard let name, !name.isEmpty else { return nil }
+        return name
+    }
+
     public func isEnabled(_ kind: EventKind) -> Bool {
         !disabledKinds.contains(kind)
     }
