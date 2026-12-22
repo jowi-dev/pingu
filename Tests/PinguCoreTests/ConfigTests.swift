@@ -8,6 +8,7 @@ import Testing
         #expect(EventKind.allCases.allSatisfy(config.isEnabled))
         #expect(config.repeatWindowSeconds == 3)
         #expect(config.overlayMode == .stream)
+        #expect(config.overlayTheme == .standard)
         #expect(config.soundEnabled)
         #expect(config.soundVolume == PinguConfig.defaultSoundVolume)
         #expect(config.soundNames.isEmpty)
@@ -15,11 +16,12 @@ import Testing
 
     @Test func parsesOverlayAndSound() throws {
         let json = #"""
-            {"overlay":{"mode":"line"},
+            {"overlay":{"mode":"line","theme":"amber-crt"},
              "sound":{"enabled":false,"volume":0.5,"names":{"error":"Funk","task_complete":"","made_up":"x"}}}
             """#
         let config = try PinguConfig.parse(Data(json.utf8))
         #expect(config.overlayMode == .line)
+        #expect(config.overlayTheme == .amberCRT)
         #expect(!config.soundEnabled)
         #expect(config.soundVolume == 0.5)
         #expect(config.soundNames == [.error: "Funk", .taskComplete: ""], "an unknown kind is ignored")
@@ -35,7 +37,7 @@ import Testing
     }
 
     @Test func ignoresUnknownKeysAndKinds() throws {
-        let json = #"{"overlay":{"theme":"crt"},"sound":{"pitch":2},"events":{"made_up":false},"forward":[]}"#
+        let json = #"{"overlay":{"glow":true},"sound":{"pitch":2},"events":{"made_up":false},"forward":[]}"#
         #expect(try PinguConfig.parse(Data(json.utf8)) == PinguConfig())
     }
 
@@ -48,6 +50,8 @@ import Testing
         #"{"repeat_window_seconds":-1}"#,
         #"{"overlay":"line"}"#,
         #"{"overlay":{"mode":"bar"}}"#,
+        #"{"overlay":{"theme":"crt"}}"#,
+        #"{"overlay":{"theme":1}}"#,
         #"{"sound":{"enabled":"yes"}}"#,
         #"{"sound":{"volume":1.5}}"#,
         #"{"sound":{"volume":-0.1}}"#,

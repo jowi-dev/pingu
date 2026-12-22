@@ -19,12 +19,23 @@ public struct PinguConfig: Equatable, Sendable {
         case line
     }
 
+    /// The overlay's colors and effects, set by `overlay.theme`. The colors
+    /// themselves live with the drawing code; this names which set to use.
+    public enum OverlayTheme: String, Sendable, CaseIterable {
+        /// White text on black with one color per tag. Written `default`.
+        case standard = "default"
+        /// Amber on near-black with glow and scan lines, like an old CRT.
+        case amberCRT = "amber-crt"
+    }
+
     /// Kinds turned off in the `events` object. Kinds not listed are on.
     public var disabledKinds: Set<EventKind>
     /// How long, in seconds, an identical event counts as a repeat.
     public var repeatWindowSeconds: Double
     /// The overlay mode. Defaults to `stream`.
     public var overlayMode: OverlayMode
+    /// The overlay theme. Defaults to `standard`.
+    public var overlayTheme: OverlayTheme
     /// Whether events play a sound, set by `sound.enabled`. Defaults to true.
     public var soundEnabled: Bool
     /// The sound volume from 0 to 1, set by `sound.volume`.
@@ -37,6 +48,7 @@ public struct PinguConfig: Equatable, Sendable {
         disabledKinds: Set<EventKind> = [],
         repeatWindowSeconds: Double = defaultRepeatWindowSeconds,
         overlayMode: OverlayMode = .stream,
+        overlayTheme: OverlayTheme = .standard,
         soundEnabled: Bool = true,
         soundVolume: Double = defaultSoundVolume,
         soundNames: [EventKind: String] = [:]
@@ -44,6 +56,7 @@ public struct PinguConfig: Equatable, Sendable {
         self.disabledKinds = disabledKinds
         self.repeatWindowSeconds = repeatWindowSeconds
         self.overlayMode = overlayMode
+        self.overlayTheme = overlayTheme
         self.soundEnabled = soundEnabled
         self.soundVolume = soundVolume
         self.soundNames = soundNames
@@ -112,6 +125,12 @@ public struct PinguConfig: Equatable, Sendable {
                 throw LoadError.invalidValue(key: "overlay.mode")
             }
             config.overlayMode = parsed
+        }
+        if let theme = overlay["theme"] {
+            guard let name = theme as? String, let parsed = OverlayTheme(rawValue: name) else {
+                throw LoadError.invalidValue(key: "overlay.theme")
+            }
+            config.overlayTheme = parsed
         }
     }
 
