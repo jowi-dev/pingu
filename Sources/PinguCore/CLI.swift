@@ -8,8 +8,10 @@ import Foundation
 
 /// The `pingu` command line.
 ///
-/// - `pingu send --event <kind> --title <text> [--body <text>] [--project <name>] [--source <name>]`
-///   builds an event from flags. `--source` defaults to `cli`.
+/// - `pingu send --event <kind> --title <text> [--body <text>] [--project <name>] [--source <name>]
+///   [--cwd <path>] [--tmux-pane <id>]` builds an event from flags. `--source`
+///   defaults to `cli`. `--cwd` and `--tmux-pane` fill `session.cwd` and
+///   `session.tmux_pane`, which tie the event to a terminal.
 /// - `pingu send -` reads one JSON event line from stdin and forwards it.
 /// - `pingu hook claude` reads a Claude Code hook payload from stdin and
 ///   sends the mapped event, if any.
@@ -76,6 +78,7 @@ public enum PinguCLI {
 
     public static let usage = """
         usage: pingu send --event <kind> --title <text> [--body <text>] [--project <name>] [--source <name>]
+                          [--cwd <path>] [--tmux-pane <id>]
                pingu send -
                pingu hook claude
                pingu reload
@@ -125,16 +128,19 @@ public enum PinguCLI {
             return 0
         }
 
-        guard let flags = parseFlags(arguments, allowed: ["event", "title", "body", "project", "source"]),
+        let allowed: Set<String> = ["event", "title", "body", "project", "source", "cwd", "tmux-pane"]
+        guard let flags = parseFlags(arguments, allowed: allowed),
             let kindName = flags["event"], let kind = EventKind(rawValue: kindName),
             let title = flags["title"]
         else {
             return usageError(io)
         }
 
+        let session = SessionInfo(cwd: flags["cwd"], tmuxPane: flags["tmux-pane"])
         let event = Event(
             source: flags["source"] ?? "cli", event: kind, title: title, body: flags["body"],
-            project: flags["project"])
+            project: flags["project"],
+            session: session == SessionInfo() ? nil : session)
         if let line = try? event.encodedLine() {
             io.send(line, socket)
         }

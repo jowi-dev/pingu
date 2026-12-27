@@ -60,6 +60,25 @@ final class FakeProcess: @unchecked Sendable {
         #expect(try process.sentEvent() == Event(source: "cli", event: .error, title: "Oops"))
     }
 
+    @Test func setsSessionCwdAndTmuxPane() throws {
+        let process = FakeProcess()
+        #expect(
+            process.run(
+                "send", "--event", "session_end", "--title", "Merged: gh-6", "--cwd", "/x", "--tmux-pane", "%3",
+                "--source", "tskmstr") == 0)
+        #expect(
+            try process.sentEvent()
+                == Event(
+                    source: "tskmstr", event: .sessionEnd, title: "Merged: gh-6",
+                    session: SessionInfo(cwd: "/x", tmuxPane: "%3")))
+    }
+
+    @Test func leavesSessionOutWithoutSessionFlags() throws {
+        let process = FakeProcess()
+        #expect(process.run("send", "--event", "job_done", "--title", "t") == 0)
+        #expect(try process.sentEvent().session == nil)
+    }
+
     @Test func forwardsFirstStdinLine() throws {
         let line = #"{"source":"x","event":"job_done","title":"t"}"#
         let process = FakeProcess(stdin: line + "\nsecond line\n")
