@@ -1,6 +1,7 @@
 import Foundation
 import PinguCore
 import PinguLinux
+import PinguOverlay
 import Testing
 
 @Suite struct NotificationTests {
@@ -88,7 +89,7 @@ final class CommandLog: @unchecked Sendable {
         let handler = LinuxAlertHandler(
             config: PinguConfig(), environment: [:],
             fileExists: { $0 == "/usr/share/sounds/freedesktop/stereo/complete.oga" }, run: log.run,
-            overlay: { shown.run([$0.title]) })
+            overlay: FakeOverlay(shown: shown))
         await handler.handle(event)
         #expect(shown.commands == [["Done"]])
         #expect(log.commands.map(\.first) == ["pw-play"])
@@ -99,7 +100,7 @@ final class CommandLog: @unchecked Sendable {
         let shown = CommandLog()
         let handler = LinuxAlertHandler(
             config: PinguConfig(), environment: [:], fileExists: { _ in true }, run: log.run,
-            overlay: { shown.run([$0.title]) }, isFocused: { _ in true })
+            overlay: FakeOverlay(shown: shown), isFocused: { _ in true })
         await handler.handle(event)
         #expect(shown.commands.isEmpty)
         #expect(log.commands.isEmpty)
@@ -112,5 +113,51 @@ final class CommandLog: @unchecked Sendable {
         await handler.handle(event)
         await handler.handle(Event(source: "claude", event: .sessionEnd, title: "Bye"))
         #expect(log.commands.map(\.first) == ["notify-send", "notify-send"])
+    }
+
+    @Test func notifyModeSendsNotificationsEvenWithAnOverlay() async {
+        let log = CommandLog()
+        let shown = CommandLog()
+        let handler = LinuxAlertHandler(
+            config: PinguConfig(desktopNotifications: true), environment: [:], fileExists: { _ in false },
+            run: log.run, overlay: FakeOverlay(shown: shown), isFocused: { _ in false })
+        await handler.handle(event)
+        #expect(shown.commands.isEmpty)
+        #expect(log.commands == [["notify-send"] + LinuxNotification.arguments(for: event)])
+    }
+
+    @Test func appliedConfigPicksStyleAndSoundForLaterEvents() async {
+        let log = CommandLog()
+        let shown = CommandLog()
+        let overlay = FakeOverlay(shown: shown)
+        let handler = LinuxAlertHandler(
+            config: PinguConfig(desktopNotifications: true), environment: [:], fileExists: { _ in true },
+            run: log.run, overlay: overlay, isFocused: { _ in false })
+        await handler.apply(PinguConfig(overlayMode: .line, overlayTheme: .amberCRT, soundVolume: 0.7))
+        await handler.handle(event)
+        #expect(overlay.applied == [.init(mode: .line, theme: .named(.amberCRT))])
+        #expect(shown.commands == [["Done"]], "the overlay replaces notify mode")
+        #expect(log.commands.map { $0.prefix(3) } == [["pw-play", "--volume", "0.7"]])
+    }
+}
+
+/// Records what the handler shows in the overlay and the styles it applies.
+final class FakeOverlay: LinuxOverlayDisplay, @unchecked Sendable {
+    struct Style: Equatable {
+        let mode: PinguConfig.OverlayMode
+        let theme: OverlayTheme
+    }
+
+    let shown: CommandLog
+    private let lock = NSLock()
+    private var styles: [Style] = []
+    var applied: [Style] { lock.withLock { styles } }
+
+    init(shown: CommandLog) { self.shown = shown }
+
+    func show(_ event: Event) { shown.run([event.title]) }
+
+    func apply(mode: PinguConfig.OverlayMode, theme: OverlayTheme) {
+        lock.withLock { styles.append(Style(mode: mode, theme: theme)) }
     }
 }

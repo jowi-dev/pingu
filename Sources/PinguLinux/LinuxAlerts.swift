@@ -1,5 +1,6 @@
 import Foundation
 import PinguCore
+import PinguOverlay
 
 /// Builds the `notify-send` command line for an event.
 ///
@@ -69,33 +70,45 @@ public enum LinuxSound {
     }
 }
 
+/// The on-screen overlay as the Linux handler uses it. `LinuxOverlay` in
+/// PinguLinuxOverlay draws it with GTK. Both methods may be called from any
+/// thread.
+public protocol LinuxOverlayDisplay: Sendable {
+    /// Shows `event` in the overlay.
+    func show(_ event: Event)
+    /// Draws later events with `mode` and `theme`.
+    func apply(mode: PinguConfig.OverlayMode, theme: OverlayTheme)
+}
+
 /// The Linux output handler: shows each event in the overlay, or in a desktop
-/// notification with `notify-send` when there is no overlay, and plays a
-/// sound with PipeWire's `pw-play`.
+/// notification with `notify-send` when the config's mode is `notify` or
+/// there is no overlay, and plays a sound with PipeWire's `pw-play`.
 ///
 /// Wayland does not let other programs ask which window has focus, so the
 /// handler asks tmux instead. When the event came from a tmux pane that a
 /// focused tmux client is showing, the handler shows nothing and plays
 /// nothing. Events from outside tmux are always shown. Clicking an event
 /// does not focus the terminal.
-public struct LinuxAlertHandler: OutputHandler {
-    private let config: PinguConfig
+public actor LinuxAlertHandler: OutputHandler {
+    private var config: PinguConfig
     private let environment: [String: String]
     private let fileExists: @Sendable (String) -> Bool
     private let run: @Sendable ([String]) -> Void
-    private let overlay: (@Sendable (Event) -> Void)?
+    private let overlay: (any LinuxOverlayDisplay)?
     private let log: @Sendable (String) -> Void
     private let isFocused: @Sendable (Event) -> Bool
 
     /// - Parameters:
-    ///   - config: the daemon's settings, which pick the sounds and volume.
+    ///   - config: the daemon's settings, which pick notify mode, the
+    ///     overlay style, the sounds, and the volume.
     ///   - environment: the daemon's environment, which gives `XDG_DATA_DIRS`.
     ///   - fileExists: checks for sound files, injectable for tests.
     ///   - run: starts a command, given as program name and arguments, and
     ///     does not wait for it. By default it runs the program from `PATH`.
     ///   - log: where a missing sound is reported, stderr by default.
-    ///   - overlay: shows an event in the on-screen overlay, or nil to use
-    ///     desktop notifications instead.
+    ///   - overlay: the on-screen overlay, or nil when the compositor has no
+    ///     layer-shell. Without one, every event goes to desktop
+    ///     notifications.
     ///   - isFocused: returns true when the event's terminal already has
     ///     focus. By default it asks tmux, through `TmuxFocus`.
     public init(
@@ -104,7 +117,7 @@ public struct LinuxAlertHandler: OutputHandler {
         fileExists: @escaping @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
         run: @escaping @Sendable ([String]) -> Void = LinuxAlertHandler.runDetached,
         log: @escaping @Sendable (String) -> Void = StandardError.write,
-        overlay: (@Sendable (Event) -> Void)? = nil,
+        overlay: (any LinuxOverlayDisplay)? = nil,
         isFocused: @escaping @Sendable (Event) -> Bool = { TmuxFocus.isFocused(session: $0.session) }
     ) {
         self.config = config
@@ -118,8 +131,8 @@ public struct LinuxAlertHandler: OutputHandler {
 
     public func handle(_ event: Event) async {
         if isFocused(event) { return }
-        if let overlay {
-            overlay(event)
+        if let overlay, !config.desktopNotifications {
+            overlay.show(event)
         } else {
             run(["notify-send"] + LinuxNotification.arguments(for: event))
         }
@@ -129,6 +142,13 @@ public struct LinuxAlertHandler: OutputHandler {
             return
         }
         run(["pw-play", "--volume", String(config.soundVolume), file])
+    }
+
+    /// Uses `config` for later events and passes its overlay mode and theme
+    /// to the overlay.
+    public func apply(_ config: PinguConfig) async {
+        self.config = config
+        overlay?.apply(mode: config.overlayMode, theme: .named(config.overlayTheme))
     }
 
     /// Runs a program found on `PATH` through `/usr/bin/env`, on a background
