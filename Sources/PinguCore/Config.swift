@@ -100,16 +100,28 @@ public struct PinguConfig: Equatable, Sendable {
         }
     }
 
-    /// Parses config JSON. Throws `LoadError` when the JSON is not an object
-    /// or a known key has the wrong type.
+    /// Parses config JSON for `platform`. Throws `LoadError` when the JSON is
+    /// not an object or a known key has the wrong type.
+    ///
+    /// The top-level `"macos"` and `"linux"` objects take the same keys as
+    /// the top level. The one for `platform` is merged over the top-level
+    /// keys before parsing, one key at a time. A nested object such as
+    /// `overlay` is merged the same way. Any other value, a list included,
+    /// replaces the top-level value. The other platform's section is ignored.
     ///
     /// An invalid entry inside the `forward` list does not throw. The entry
     /// is skipped and a line naming its index and the reason goes into
     /// `warnings`. A `forward` value that is not a list does throw.
-    public static func parse(_ data: Data) throws -> PinguConfig {
-        guard let object = try? JSONSerialization.jsonObject(with: data), let fields = object as? [String: Any]
+    public static func parse(_ data: Data, platform: Platform = .current) throws -> PinguConfig {
+        guard let object = try? JSONSerialization.jsonObject(with: data), var fields = object as? [String: Any]
         else {
             throw LoadError.notJSONObject
+        }
+        if let section = fields[platform.rawValue] {
+            guard let overrides = section as? [String: Any] else {
+                throw LoadError.invalidValue(key: platform.rawValue)
+            }
+            fields = merge(overrides, over: fields)
         }
 
         var config = PinguConfig()
@@ -149,6 +161,20 @@ public struct PinguConfig: Equatable, Sendable {
             }
         }
         return config
+    }
+
+    /// Merges `overrides` over `base` one key at a time. When both values
+    /// for a key are objects, they are merged the same way.
+    private static func merge(_ overrides: [String: Any], over base: [String: Any]) -> [String: Any] {
+        var merged = base
+        for (key, value) in overrides {
+            if let inner = value as? [String: Any], let baseInner = base[key] as? [String: Any] {
+                merged[key] = merge(inner, over: baseInner)
+            } else {
+                merged[key] = value
+            }
+        }
+        return merged
     }
 
     private static func parseOverlay(_ value: Any, into config: inout PinguConfig) throws {
