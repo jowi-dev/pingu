@@ -12,3 +12,13 @@ repo = "jowi-dev/pingu"
 
 [ready]
 require_audit = true
+
+[work.lanes.pingu]
+# "." resolves to this repo's own root, so per-ticket worktrees come from
+# this repo and the lane works on any machine that clones it.
+repo = "."
+# Explicit, so a clone without an origin/HEAD ref still has a base branch.
+base_branch = "main"
+# A relative prompt_file resolves against the repo root, so the prompt is
+# versioned here instead of living in ~/.claude/prompts/ on one machine.
+prompt_file = ".tskmstr/prompts/pingu-lane.md"
