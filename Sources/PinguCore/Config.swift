@@ -235,13 +235,15 @@ public struct PinguConfig: Equatable, Sendable {
     /// Loads the config at `url`. A missing file gives the defaults. An
     /// unusable file gives the defaults plus the error, so the caller can log
     /// it and keep running.
-    public static func load(from url: URL) -> (config: PinguConfig, error: LoadError?) {
+    public static func load(
+        from url: URL, platform: Platform = .current
+    ) -> (config: PinguConfig, error: LoadError?) {
         guard FileManager.default.fileExists(atPath: url.path) else {
             return (PinguConfig(), nil)
         }
         do {
             let data = try Data(contentsOf: url)
-            return (try parse(data), nil)
+            return (try parse(data, platform: platform), nil)
         } catch let error as LoadError {
             return (PinguConfig(), error)
         } catch {
