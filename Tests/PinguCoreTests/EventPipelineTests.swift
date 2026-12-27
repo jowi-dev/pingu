@@ -127,6 +127,24 @@ final class ManualClock: @unchecked Sendable {
         #expect(await handler.events.count == 2)
     }
 
+    @Test func replacedClaudeSessionEndReachesNoHandler() async {
+        let handler = RecordingHandler()
+        let clock = ManualClock()
+        let pipeline = EventPipeline(
+            config: PinguConfig(), handlers: [handler], clock: { clock.now }, log: { _ in })
+        let reason = Data(
+            #"{"source":"tskmstr","event":"session_end","title":"Merged: gh-6","session":{"cwd":"/x"}}"#.utf8)
+        let generic = Data(
+            #"{"source":"claude","event":"session_end","title":"Session ended","body":"other","session":{"cwd":"/x","tmux_pane":"%3"}}"#
+                .utf8)
+
+        await pipeline.receive(reason)
+        clock.advance(1)
+        #expect(await pipeline.receive(generic) == .dropped)
+        await pipeline.finish()
+        #expect(await handler.events.map(\.title) == ["Merged: gh-6"])
+    }
+
     @Test func stuckHandlerDoesNotBlockOthers() async throws {
         let recorder = RecordingHandler()
         let pipeline = EventPipeline(
