@@ -49,7 +49,7 @@ import Testing
         #"{"repeat_window_seconds":"3"}"#,
         #"{"repeat_window_seconds":-1}"#,
         #"{"overlay":"line"}"#,
-        #"{"overlay":{"mode":"bar"}}"#,
+        #"{"overlay":{"mode":1}}"#,
         #"{"overlay":{"theme":"crt"}}"#,
         #"{"overlay":{"theme":1}}"#,
         #"{"sound":{"enabled":"yes"}}"#,
@@ -128,5 +128,44 @@ import Testing
         #else
             #expect(Platform.current == .linux)
         #endif
+    }
+}
+
+@Suite struct OverlayModeFallbackTests {
+    @Test(arguments: Platform.allCases)
+    func unknownModeWarnsOnceAndUsesStream(_ platform: Platform) throws {
+        let json = #"""
+            {"overlay":{"mode":"hologram","theme":"amber-crt"},"sound":{"volume":0.5},
+             "events":{"error":false},"forward":[{"command":"x"}]}
+            """#
+        let config = try PinguConfig.parse(Data(json.utf8), platform: platform)
+        #expect(config.overlayMode == .stream)
+        #expect(!config.desktopNotifications)
+        #expect(config.warnings == [#"overlay.mode "hologram" is not available on \#(platform.rawValue); using stream"#])
+        #expect(config.overlayTheme == .amberCRT)
+        #expect(config.soundVolume == 0.5)
+        #expect(!config.isEnabled(.error))
+        #expect(config.forwards.count == 1)
+    }
+
+    @Test func notifyModeSendsDesktopNotificationsOnLinux() throws {
+        let config = try PinguConfig.parse(Data(#"{"overlay":{"mode":"notify"}}"#.utf8), platform: .linux)
+        #expect(config.desktopNotifications)
+        #expect(config.warnings.isEmpty)
+    }
+
+    @Test func notifyModeFallsBackToStreamOnMacOS() throws {
+        let config = try PinguConfig.parse(Data(#"{"overlay":{"mode":"notify"}}"#.utf8), platform: .macos)
+        #expect(!config.desktopNotifications)
+        #expect(config.overlayMode == .stream)
+        #expect(config.warnings == [#"overlay.mode "notify" is not available on macos; using stream"#])
+    }
+
+    @Test func drawnModesWorkOnBothPlatforms() throws {
+        for platform in Platform.allCases {
+            let config = try PinguConfig.parse(Data(#"{"overlay":{"mode":"line"}}"#.utf8), platform: platform)
+            #expect(config.overlayMode == .line)
+            #expect(!config.desktopNotifications)
+        }
     }
 }
