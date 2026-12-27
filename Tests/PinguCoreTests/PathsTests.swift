@@ -24,5 +24,6 @@ import Testing
         let env = ["HOME": "/Users/me", "PINGU_SOCKET": "/tmp/p.sock"]
         #expect(PinguPaths.socket(environment: env).path == "/tmp/p.sock")
         #expect(PinguPaths.eventLog(socket: PinguPaths.socket(environment: env)).path == "/tmp/events.log")
+        #expect(PinguPaths.pidFile(socket: PinguPaths.socket(environment: env)).path == "/tmp/pingud.pid")
     }
 }

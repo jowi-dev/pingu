@@ -1,6 +1,6 @@
 import Foundation
 
-/// The daemon's settings, read once at startup from
+/// The daemon's settings, read at startup and again on SIGHUP from
 /// `$XDG_CONFIG_HOME/pingu/config.json` (default `~/.config/pingu/config.json`).
 ///
 /// Unknown keys are ignored, so later features can add keys without breaking
@@ -34,6 +34,10 @@ public struct PinguConfig: Equatable, Sendable {
     public var repeatWindowSeconds: Double
     /// The overlay mode. Defaults to `stream`.
     public var overlayMode: OverlayMode
+    /// True when `overlay.mode` is `notify`, which sends each event to a
+    /// desktop notification instead of the overlay. Only Linux accepts
+    /// `notify`. Defaults to false.
+    public var desktopNotifications: Bool
     /// The overlay theme. Defaults to `standard`.
     public var overlayTheme: OverlayTheme
     /// Whether events play a sound, set by `sound.enabled`. Defaults to true.
@@ -46,13 +50,15 @@ public struct PinguConfig: Equatable, Sendable {
     /// Where else to send each delivered event, from the `forward` list.
     public var forwards: [Forward]
     /// Problems that did not stop the config from loading, such as a skipped
-    /// `forward` entry. The daemon logs each one at startup.
+    /// `forward` entry or an `overlay.mode` this platform cannot draw. The
+    /// daemon logs each one when it loads the config.
     public var warnings: [String]
 
     public init(
         disabledKinds: Set<EventKind> = [],
         repeatWindowSeconds: Double = defaultRepeatWindowSeconds,
         overlayMode: OverlayMode = .stream,
+        desktopNotifications: Bool = false,
         overlayTheme: OverlayTheme = .standard,
         soundEnabled: Bool = true,
         soundVolume: Double = defaultSoundVolume,
@@ -63,6 +69,7 @@ public struct PinguConfig: Equatable, Sendable {
         self.disabledKinds = disabledKinds
         self.repeatWindowSeconds = repeatWindowSeconds
         self.overlayMode = overlayMode
+        self.desktopNotifications = desktopNotifications
         self.overlayTheme = overlayTheme
         self.soundEnabled = soundEnabled
         self.soundVolume = soundVolume
@@ -100,16 +107,28 @@ public struct PinguConfig: Equatable, Sendable {
         }
     }
 
-    /// Parses config JSON. Throws `LoadError` when the JSON is not an object
-    /// or a known key has the wrong type.
+    /// Parses config JSON for `platform`. Throws `LoadError` when the JSON is
+    /// not an object or a known key has the wrong type.
+    ///
+    /// The top-level `"macos"` and `"linux"` objects take the same keys as
+    /// the top level. The one for `platform` is merged over the top-level
+    /// keys before parsing, one key at a time. A nested object such as
+    /// `overlay` is merged the same way. Any other value, a list included,
+    /// replaces the top-level value. The other platform's section is ignored.
     ///
     /// An invalid entry inside the `forward` list does not throw. The entry
     /// is skipped and a line naming its index and the reason goes into
     /// `warnings`. A `forward` value that is not a list does throw.
-    public static func parse(_ data: Data) throws -> PinguConfig {
-        guard let object = try? JSONSerialization.jsonObject(with: data), let fields = object as? [String: Any]
+    public static func parse(_ data: Data, platform: Platform = .current) throws -> PinguConfig {
+        guard let object = try? JSONSerialization.jsonObject(with: data), var fields = object as? [String: Any]
         else {
             throw LoadError.notJSONObject
+        }
+        if let section = fields[platform.rawValue] {
+            guard let overrides = section as? [String: Any] else {
+                throw LoadError.invalidValue(key: platform.rawValue)
+            }
+            fields = merge(overrides, over: fields)
         }
 
         var config = PinguConfig()
@@ -133,7 +152,7 @@ public struct PinguConfig: Equatable, Sendable {
             config.repeatWindowSeconds = seconds
         }
         if let overlay = fields["overlay"] {
-            try parseOverlay(overlay, into: &config)
+            try parseOverlay(overlay, platform: platform, into: &config)
         }
         if let sound = fields["sound"] {
             try parseSound(sound, into: &config)
@@ -151,13 +170,34 @@ public struct PinguConfig: Equatable, Sendable {
         return config
     }
 
-    private static func parseOverlay(_ value: Any, into config: inout PinguConfig) throws {
+    /// Merges `overrides` over `base` one key at a time. When both values
+    /// for a key are objects, they are merged the same way.
+    private static func merge(_ overrides: [String: Any], over base: [String: Any]) -> [String: Any] {
+        var merged = base
+        for (key, value) in overrides {
+            if let inner = value as? [String: Any], let baseInner = base[key] as? [String: Any] {
+                merged[key] = merge(inner, over: baseInner)
+            } else {
+                merged[key] = value
+            }
+        }
+        return merged
+    }
+
+    /// Parses the `overlay` object. A mode name that this platform cannot
+    /// draw does not throw: it adds a warning and leaves the mode at `stream`,
+    /// so one machine's style never breaks the rest of a shared file.
+    private static func parseOverlay(_ value: Any, platform: Platform, into config: inout PinguConfig) throws {
         guard let overlay = value as? [String: Any] else { throw LoadError.invalidValue(key: "overlay") }
         if let mode = overlay["mode"] {
-            guard let name = mode as? String, let parsed = OverlayMode(rawValue: name) else {
-                throw LoadError.invalidValue(key: "overlay.mode")
+            guard let name = mode as? String else { throw LoadError.invalidValue(key: "overlay.mode") }
+            if let parsed = OverlayMode(rawValue: name) {
+                config.overlayMode = parsed
+            } else if name == "notify" && platform == .linux {
+                config.desktopNotifications = true
+            } else {
+                config.warnings.append(#"overlay.mode "\#(name)" is not available on \#(platform.rawValue); using stream"#)
             }
-            config.overlayMode = parsed
         }
         if let theme = overlay["theme"] {
             guard let name = theme as? String, let parsed = OverlayTheme(rawValue: name) else {
@@ -195,13 +235,15 @@ public struct PinguConfig: Equatable, Sendable {
     /// Loads the config at `url`. A missing file gives the defaults. An
     /// unusable file gives the defaults plus the error, so the caller can log
     /// it and keep running.
-    public static func load(from url: URL) -> (config: PinguConfig, error: LoadError?) {
+    public static func load(
+        from url: URL, platform: Platform = .current
+    ) -> (config: PinguConfig, error: LoadError?) {
         guard FileManager.default.fileExists(atPath: url.path) else {
             return (PinguConfig(), nil)
         }
         do {
             let data = try Data(contentsOf: url)
-            return (try parse(data), nil)
+            return (try parse(data, platform: platform), nil)
         } catch let error as LoadError {
             return (PinguConfig(), error)
         } catch {

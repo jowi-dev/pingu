@@ -63,7 +63,7 @@ On Linux, the same two commands manage a systemd user unit at `~/.config/systemd
 
 On Linux, `pingud` draws the same overlay as on macOS, in both modes and both themes, with GTK 4. It uses gtk4-layer-shell to put the overlay above other windows without taking keyboard focus. Stream mode draws the panel near the top of every screen, and one-line mode draws the bar along the bottom edge, above any panel the desktop reserves there. KDE Plasma, Sway, Hyprland, and other compositors that support the layer-shell protocol work. Clicking the overlay closes it.
 
-GNOME does not support layer-shell, and an X11 session has no compositor to ask. There, `pingud` logs that it has no layer-shell display and runs `notify-send` for each event instead, and the desktop's notification server draws it. The summary reads like `WAIT pingu: Permission needed`, and the body holds the event's body and source. Session start and end use low urgency, and every other kind uses normal urgency. The notification asks to close after 4 seconds, but some servers ignore that request.
+GNOME does not support layer-shell, and an X11 session has no compositor to ask. There, `pingud` logs that it has no layer-shell display and runs `notify-send` for each event instead, and the desktop's notification server draws it. Setting `overlay.mode` to `notify` sends events to `notify-send` the same way even when the overlay works. The summary reads like `WAIT pingu: Permission needed`, and the body holds the event's body and source. Session start and end use low urgency, and every other kind uses normal urgency. The notification asks to close after 4 seconds, but some servers ignore that request.
 
 Sounds play through PipeWire's `pw-play`. `sound.names` takes a name from the freedesktop sound theme or an absolute path to a sound file. pingud looks up a name as `sounds/freedesktop/stereo/<name>.oga` (or `.ogg`, or `.wav`) in each directory of `XDG_DATA_DIRS`. By default `task_complete` plays `complete`, `needs_input` `message-new-instant`, `error` `dialog-error`, `job_done` `bell`, and `context_limit` `dialog-warning`.
 
@@ -140,12 +140,13 @@ Each event is one line of JSON with snake_case keys.
 |------|---------|
 | `~/.local/state/pingu/pingud.sock` | The daemon's socket. `$XDG_STATE_HOME` moves it. `$PINGU_SOCKET` overrides the full path. |
 | `~/.local/state/pingu/events.log` | Every delivered event, one JSON line each, next to the socket. At 5 MB it moves to `events.log.1`. |
+| `~/.local/state/pingu/pingud.pid` | The running daemon's process ID, next to the socket. `pingu reload` reads it. |
 | `~/.local/state/pingu/pingud.log` | The daemon's stderr when launchd runs it. |
-| `~/.config/pingu/config.json` | Optional settings, read once when the daemon starts. `$XDG_CONFIG_HOME` moves it. |
+| `~/.config/pingu/config.json` | Optional settings, read when the daemon starts and again on `pingu reload`. `$XDG_CONFIG_HOME` moves it. |
 | `~/Library/LaunchAgents/dev.jowi.pingud.plist` | The LaunchAgent that `pingu install` writes. |
 | `~/.config/systemd/user/pingud.service` | The systemd user unit that `pingu install` writes on Linux. |
 
-The config file is a JSON object. Unknown keys are ignored. A missing file gives the defaults. An invalid file logs an error and the daemon uses the defaults.
+The config file is a JSON object. Unknown keys are ignored. A missing file gives the defaults. At startup, an invalid file logs an error and the daemon uses the defaults.
 
 ```json
 {
@@ -162,7 +163,7 @@ The config file is a JSON object. Unknown keys are ignored. A missing file gives
 
 - `events` turns kinds on or off. Kinds that are not listed are on.
 - `repeat_window_seconds` (default 3) collapses repeats. Two events repeat when they share a source, kind, project, and terminal (the session tty, or the cwd when there is no tty). The daemon delivers a repeat only after the window has passed.
-- `overlay.mode` is `stream` (the default) or `line`. See [Overlay](#overlay).
+- `overlay.mode` is `stream` (the default) or `line`. See [Overlay](#overlay). On Linux it can also be `notify`, which sends every event to a desktop notification even when the overlay is available. A mode that this platform cannot draw, such as `notify` on macOS or a name from a newer pingu, logs a warning and uses `stream`, and the rest of the file still loads.
 - `overlay.theme` is `default` (the default) or `amber-crt`. See [Overlay](#overlay).
 - `sound.enabled` (default true) turns every sound on or off.
 - `sound.volume` (default 0.3) runs from 0 to 1.
@@ -173,6 +174,26 @@ The config file is a JSON object. Unknown keys are ignored. A missing file gives
   - A command or request that takes longer than 5 seconds fails, and the daemon kills the command. A failure is logged to stderr with the command or URL and the reason, never the event's content. The daemon does not retry it.
   - Each forward handles its events one at a time, in order. A slow forward delays only its own later events, never the socket or other outputs.
   - An invalid entry is skipped with a warning that names its index, and the rest of the config still loads. A `forward` value that is not a list makes the whole file invalid.
+- `macos` and `linux` hold settings for one platform, so one file can be shared between machines. Each takes the same keys as the top level. On its own platform the section is merged over the top-level keys, one key at a time, and the other platform's section is ignored. Nested objects such as `overlay` and `sound.names` merge key by key. Any other value, a `forward` list included, replaces the top-level value. In this example the Mac uses one-line mode and Linux uses desktop notifications, and both keep the same theme and sounds:
+
+  ```json
+  {
+    "overlay": { "mode": "line", "theme": "amber-crt" },
+    "linux": { "overlay": { "mode": "notify" } }
+  }
+  ```
+
+### Reloading the config
+
+`pingu reload` tells the running daemon to read the config file again, so you can try a new mode, theme, or sound without restarting it. It sends `SIGHUP` to the process ID in `pingud.pid`. The next event uses the new settings. The daemon logs the result to its stderr: `pingud.log` on macOS, or `journalctl --user -u pingud` on Linux.
+
+- If the file is invalid, the daemon logs the error and keeps the config it had. It does not fall back to the defaults, as it does at startup.
+- `events`, `repeat_window_seconds`, `overlay`, and `sound` take effect at once. Changes to `forward` take effect only after the daemon restarts; the daemon logs a line saying so and keeps the forwards it started with.
+- `pingu reload` prints an error and exits 1 when the daemon is not running or cannot be signalled. A daemon started by an older pingu writes no pid file, so `pingu reload` reports that it cannot read the pid. Run `pingu install` once after upgrading to start the new daemon.
+
+```sh
+pingu reload
+```
 
 ## Building
 

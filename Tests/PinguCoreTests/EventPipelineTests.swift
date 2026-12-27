@@ -141,3 +141,52 @@ final class ManualClock: @unchecked Sendable {
         #expect(await recorder.events.count == 3)
     }
 }
+
+/// Records events and applied configs in the order it receives them.
+actor ReloadRecordingHandler: OutputHandler {
+    enum Item: Equatable { case event(String), config(Double) }
+    private(set) var items: [Item] = []
+    func handle(_ event: Event) async { items.append(.event(event.title)) }
+    func apply(_ config: PinguConfig) async { items.append(.config(config.soundVolume)) }
+}
+
+@Suite struct EventPipelineReloadTests {
+    func line(_ title: String, kind: String = "task_complete") -> Data {
+        Data(#"{"source":"claude","event":"\#(kind)","title":"\#(title)"}"#.utf8)
+    }
+
+    @Test func handlersGetTheNewConfigBetweenEventsInOrder() async {
+        let handler = ReloadRecordingHandler()
+        let pipeline = EventPipeline(config: PinguConfig(repeatWindowSeconds: 0), handlers: [handler], log: { _ in })
+        await pipeline.receive(line("before"))
+        await pipeline.apply(PinguConfig(repeatWindowSeconds: 0, soundVolume: 0.9))
+        await pipeline.receive(line("after"))
+        await pipeline.finish()
+        #expect(await handler.items == [.event("before"), .config(0.9), .event("after")])
+    }
+
+    @Test func newConfigDecidesWhichKindsAreDelivered() async {
+        let pipeline = EventPipeline(config: PinguConfig(), handlers: [], log: { _ in })
+        await pipeline.apply(PinguConfig(disabledKinds: [.error]))
+        let outcome = await pipeline.receive(line("x", kind: "error"))
+        #expect(outcome == .dropped)
+    }
+
+    @Test func applyKeepsTheRepeatHistory() async {
+        let clock = ManualClock()
+        let pipeline = EventPipeline(config: PinguConfig(), handlers: [], clock: { clock.now }, log: { _ in })
+        await pipeline.receive(line("x"))
+        await pipeline.apply(PinguConfig(repeatWindowSeconds: 10))
+        clock.advance(5)
+        #expect(await pipeline.receive(line("x")) == .dropped, "the repeat is within the new 10 second window")
+    }
+
+    @Test func handlersWithoutApplyIgnoreTheNewConfig() async {
+        let handler = RecordingHandler()
+        let pipeline = EventPipeline(config: PinguConfig(), handlers: [handler], log: { _ in })
+        await pipeline.apply(PinguConfig(soundVolume: 0.9))
+        await pipeline.receive(line("x"))
+        await pipeline.finish()
+        #expect(await handler.events.map(\.title) == ["x"])
+    }
+}

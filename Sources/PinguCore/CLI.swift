@@ -1,5 +1,11 @@
 import Foundation
 
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
+
 /// The `pingu` command line.
 ///
 /// - `pingu send --event <kind> --title <text> [--body <text>] [--project <name>] [--source <name>]`
@@ -7,14 +13,18 @@ import Foundation
 /// - `pingu send -` reads one JSON event line from stdin and forwards it.
 /// - `pingu hook claude` reads a Claude Code hook payload from stdin and
 ///   sends the mapped event, if any.
+/// - `pingu reload` sends SIGHUP to the running daemon, which re-reads its
+///   config file. It finds the daemon's process ID in `PinguPaths.pidFile`.
 ///
-/// On macOS the `pingu` executable also handles `pingu install` and
-/// `pingu uninstall` before it calls `run`. They are listed in `usage` there.
+/// On macOS and Linux the `pingu` executable also handles `pingu install`
+/// and `pingu uninstall` before it calls `run`. They are listed in `usage`
+/// there.
 ///
-/// A usage error prints usage to stderr and exits 2. Everything else,
-/// including a missing daemon, exits 0 and prints nothing. `pingu hook`
-/// never writes to stdout, because Claude Code can read a hook's stdout as a
-/// decision.
+/// A usage error prints usage to stderr and exits 2. `pingu reload` prints
+/// an error to stderr and exits 1 when the daemon is not running or cannot
+/// be signalled. Everything else, including a missing daemon, exits 0 and
+/// prints nothing. `pingu hook` never writes to stdout, because Claude Code
+/// can read a hook's stdout as a decision.
 public enum PinguCLI {
     /// What the CLI reads from and writes to. Tests replace each part.
     public struct IO: Sendable {
@@ -26,6 +36,11 @@ public enum PinguCLI {
         public var tty: @Sendable () -> String?
         /// Delivers one line to the daemon socket.
         public var send: @Sendable (Data, URL) -> Void
+        /// Reports whether a daemon is accepting connections on the socket.
+        /// By default it tries to connect.
+        public var isDaemonRunning: @Sendable (URL) -> Bool
+        /// Sends a signal to a process ID. Returns false when it fails.
+        public var signal: @Sendable (Int32, Int32) -> Bool
 
         public init(
             environment: [String: String],
@@ -33,7 +48,9 @@ public enum PinguCLI {
             stdout: @escaping @Sendable (String) -> Void,
             stderr: @escaping @Sendable (String) -> Void,
             tty: @escaping @Sendable () -> String?,
-            send: @escaping @Sendable (Data, URL) -> Void
+            send: @escaping @Sendable (Data, URL) -> Void,
+            isDaemonRunning: (@Sendable (URL) -> Bool)? = nil,
+            signal: @escaping @Sendable (Int32, Int32) -> Bool = { kill(pid_t($0), $1) == 0 }
         ) {
             self.environment = environment
             self.readStdin = readStdin
@@ -41,6 +58,8 @@ public enum PinguCLI {
             self.stderr = stderr
             self.tty = tty
             self.send = send
+            self.isDaemonRunning = isDaemonRunning ?? { UnixSocket.isAnswering(path: $0.path) }
+            self.signal = signal
         }
 
         /// The real process: environment, stdin, stdout, stderr, and the socket.
@@ -59,6 +78,7 @@ public enum PinguCLI {
         usage: pingu send --event <kind> --title <text> [--body <text>] [--project <name>] [--source <name>]
                pingu send -
                pingu hook claude
+               pingu reload
         \(platformUsage)
         kinds: \(EventKind.allCases.map(\.rawValue).joined(separator: ", "))
 
@@ -83,6 +103,8 @@ public enum PinguCLI {
             return send(Array(arguments.dropFirst()), io: io)
         case "hook":
             return hook(Array(arguments.dropFirst()), io: io)
+        case "reload":
+            return reload(Array(arguments.dropFirst()), io: io)
         case "help", "-h", "--help":
             io.stdout(usage)
             return 0
@@ -129,6 +151,32 @@ public enum PinguCLI {
             return 0
         }
         io.send(line, PinguPaths.socket(environment: io.environment))
+        return 0
+    }
+
+    /// Sends SIGHUP to the daemon. The daemon logs whether the reload worked.
+    ///
+    /// The pid file stays behind when the daemon is killed, and its process
+    /// ID may belong to another program by now. So the daemon must answer on
+    /// the socket before anything is signalled.
+    private static func reload(_ arguments: [String], io: IO) -> Int32 {
+        guard arguments.isEmpty else { return usageError(io) }
+        let socket = PinguPaths.socket(environment: io.environment)
+        guard io.isDaemonRunning(socket) else {
+            io.stderr("pingu: pingud is not running\n")
+            return 1
+        }
+        let pidFile = PinguPaths.pidFile(socket: socket)
+        guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
+            let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0
+        else {
+            io.stderr("pingu: cannot read pingud's pid from \(pidFile.path)\n")
+            return 1
+        }
+        guard io.signal(pid, SIGHUP) else {
+            io.stderr("pingu: cannot signal pingud (pid \(pid))\n")
+            return 1
+        }
         return 0
     }
 

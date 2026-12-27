@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where pingu keeps its socket, event log, and config.
+/// Where pingu keeps its socket, pid file, event log, and config.
 public enum PinguPaths {
     /// Overrides the socket path, so tests never touch the real daemon.
     public static let socketVariable = "PINGU_SOCKET"
@@ -22,6 +22,12 @@ public enum PinguPaths {
     /// The event log: `events.log` next to the socket.
     public static func eventLog(socket: URL) -> URL {
         socket.deletingLastPathComponent().appendingPathComponent("events.log")
+    }
+
+    /// The pid file: `pingud.pid` next to the socket. The running daemon
+    /// writes its process ID there, and `pingu reload` reads it.
+    public static func pidFile(socket: URL) -> URL {
+        socket.deletingLastPathComponent().appendingPathComponent("pingud.pid")
     }
 
     /// The config file: `$XDG_CONFIG_HOME/pingu/config.json`, default `~/.config/pingu/config.json`.

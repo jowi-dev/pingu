@@ -14,11 +14,12 @@ import PinguCore
     import Glibc
 #endif
 
-// pingud: the pingu daemon. It reads the config once, then listens on the
-// socket until SIGINT or SIGTERM. On macOS it also shows the overlay and
-// plays sounds, so it runs AppKit's event loop on the main thread. On Linux
-// it shows the same overlay with GTK on a thread of its own, or desktop
-// notifications when the compositor lacks layer-shell.
+// pingud: the pingu daemon. It reads the config at startup and again on
+// SIGHUP, and listens on the socket until SIGINT or SIGTERM. On macOS it also
+// shows the overlay and plays sounds, so it runs AppKit's event loop on the
+// main thread. On Linux it shows the same overlay with GTK on a thread of its
+// own, or desktop notifications when the config asks for them or the
+// compositor lacks layer-shell.
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -33,6 +34,7 @@ if let configError {
 for warning in config.warnings {
     StandardError.write("pingud: \(configURL.path): \(warning)")
 }
+let reloader = ConfigReloader(url: configURL, current: config)
 
 let eventLog = PinguPaths.eventLog(socket: socket)
 var handlers: [any OutputHandler] = [EventLogHandler(url: eventLog)]
@@ -40,23 +42,40 @@ var handlers: [any OutputHandler] = [EventLogHandler(url: eventLog)]
     handlers.append(MacAlertHandler(config: config, eventLog: eventLog))
 #elseif os(Linux)
     // The overlay needs a Wayland compositor with layer-shell. Without one,
-    // events go to desktop notifications instead.
+    // events go to desktop notifications instead. The overlay starts even in
+    // notify mode, so a reload can switch to it.
     let overlay = LinuxOverlay.start(
         mode: config.overlayMode, theme: .named(config.overlayTheme), eventLog: eventLog, environment: environment)
     if overlay == nil {
         StandardError.write("pingud: no display with layer-shell support; using desktop notifications")
     }
-    var show: (@Sendable (Event) -> Void)?
-    if let overlay {
-        show = { overlay.show($0) }
-    }
-    handlers.append(LinuxAlertHandler(config: config, environment: environment, overlay: show))
+    handlers.append(LinuxAlertHandler(config: config, environment: environment, overlay: overlay))
 #endif
 // Each forward gets its own handler, and so its own queue, so a slow forward
 // delays only its own later events.
 handlers += config.forwards.map { $0.makeHandler() }
 
 let daemon = PinguDaemon(socket: socket, config: config, handlers: handlers)
+
+// Reload the config on SIGHUP, which `pingu reload` sends. The handler is in
+// place before the daemon writes its pid file, so a SIGHUP never finds the
+// default action, which would end the process. One task applies the reloads
+// in the order they arrive.
+let (reloads, reloadQueue) = AsyncStream<PinguConfig>.makeStream()
+Task {
+    for await newConfig in reloads {
+        await daemon.reload(newConfig)
+    }
+}
+signal(SIGHUP, SIG_IGN)
+let reloadSource = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .main)
+reloadSource.setEventHandler {
+    if let newConfig = reloader.reload() {
+        reloadQueue.yield(newConfig)
+    }
+}
+reloadSource.resume()
+
 let task = Task {
     do {
         try await daemon.run()

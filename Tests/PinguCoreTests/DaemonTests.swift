@@ -135,4 +135,27 @@ func eventually(_ condition: () async throws -> Bool) async throws -> Bool {
         #expect(!SocketClient.send(Data("{}".utf8), to: socket))
         #expect(ContinuousClock.now - start < .milliseconds(200))
     }
+
+    @Test func pidFileHoldsTheDaemonPidWhileItRuns() async throws {
+        let dir = try TemporaryDirectory()
+        let (socket, _, task) = try await startDaemon(in: dir)
+        let pidFile = PinguPaths.pidFile(socket: socket)
+        let text = try String(contentsOf: pidFile, encoding: .utf8)
+        #expect(text == "\(ProcessInfo.processInfo.processIdentifier)\n")
+
+        task.cancel()
+        _ = try? await task.value
+        #expect(!FileManager.default.fileExists(atPath: pidFile.path), "a stopped daemon removes its pid file")
+    }
+
+    @Test func reloadReachesTheHandlers() async throws {
+        let dir = try TemporaryDirectory()
+        let socket = dir.url.appendingPathComponent("state/pingud.sock")
+        let recorder = ReloadRecordingHandler()
+        let daemon = PinguDaemon(socket: socket, config: PinguConfig(), handlers: [recorder], log: { _ in })
+        let task = Task { try await daemon.run() }
+        defer { task.cancel() }
+        await daemon.reload(PinguConfig(soundVolume: 0.9))
+        #expect(try await eventually { await recorder.items == [.config(0.9)] })
+    }
 }

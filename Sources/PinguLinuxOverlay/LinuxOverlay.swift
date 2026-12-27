@@ -14,18 +14,18 @@ import PinguOverlay
 /// it. GNOME does not, so `start` returns nil there and pingud falls back to
 /// desktop notifications.
 ///
-/// GTK runs on a thread of its own. `show` may be called from any thread; it
-/// hands the event to the GTK thread with `g_idle_add`. Everything else in
-/// this class runs only on the GTK thread.
-public final class LinuxOverlay: @unchecked Sendable {
+/// GTK runs on a thread of its own. `show` and `apply` may be called from any
+/// thread; they hand their work to the GTK thread with `g_idle_add`.
+/// Everything else in this class runs only on the GTK thread.
+public final class LinuxOverlay: LinuxOverlayDisplay, @unchecked Sendable {
     static let streamWidth = 760.0
     static let margin = 12.0
     static let padding = 10.0
     static let barHeight = 24.0
     static let fontSize = 12.0
 
-    private let mode: PinguConfig.OverlayMode
-    private let theme: OverlayTheme
+    private var mode: PinguConfig.OverlayMode
+    private var theme: OverlayTheme
     private let header: String
     private var stack = OverlayStack()
     private var panels: [(window: UnsafeMutablePointer<GtkWindow>, area: UnsafeMutablePointer<GtkDrawingArea>)] = []
@@ -73,6 +73,32 @@ public final class LinuxOverlay: @unchecked Sendable {
                 message.overlay.display(message.event)
                 return 0  // G_SOURCE_REMOVE: run once.
             }, message)
+    }
+
+    /// Draws later events with `mode` and `theme`. An open overlay closes
+    /// first, because its panels were built for the old mode. Safe to call
+    /// from any thread.
+    public func apply(mode: PinguConfig.OverlayMode, theme: OverlayTheme) {
+        let style = Unmanaged.passRetained(Style(overlay: self, mode: mode, theme: theme)).toOpaque()
+        g_idle_add(
+            { pointer in
+                let style = Unmanaged<Style>.fromOpaque(pointer!).takeRetainedValue()
+                style.overlay.dismiss()
+                style.overlay.mode = style.mode
+                style.overlay.theme = style.theme
+                return 0  // G_SOURCE_REMOVE: run once.
+            }, style)
+    }
+
+    private final class Style {
+        let overlay: LinuxOverlay
+        let mode: PinguConfig.OverlayMode
+        let theme: OverlayTheme
+        init(overlay: LinuxOverlay, mode: PinguConfig.OverlayMode, theme: OverlayTheme) {
+            self.overlay = overlay
+            self.mode = mode
+            self.theme = theme
+        }
     }
 
     private final class Message {
