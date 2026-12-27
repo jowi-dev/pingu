@@ -1,6 +1,6 @@
 import Foundation
 
-/// The daemon's settings, read once at startup from
+/// The daemon's settings, read at startup and again on SIGHUP from
 /// `$XDG_CONFIG_HOME/pingu/config.json` (default `~/.config/pingu/config.json`).
 ///
 /// Unknown keys are ignored, so later features can add keys without breaking
