@@ -107,6 +107,10 @@ The hook always exits 0 and never writes to stdout, so it cannot change what Cla
 # Build the event from flags. --source defaults to "cli".
 pingu send --event job_done --title "Deploy finished" --project shop --source tskmstr
 
+# --cwd and --tmux-pane fill session.cwd and session.tmux_pane, which tie
+# the event to a terminal.
+pingu send --event session_end --title "Merged: gh-6" --cwd ~/Worktrees/shop/gh-6 --source tskmstr
+
 # Or pass one JSON event line on stdin.
 echo '{"source":"ci","event":"error","title":"Build failed"}' | pingu send -
 ```
@@ -114,6 +118,12 @@ echo '{"source":"ci","event":"error","title":"Build failed"}' | pingu send -
 To hook up Claude Code, see [Claude Code hooks](#claude-code-hooks).
 
 You can also write a line straight to the socket, for example with `nc -U`.
+
+### Giving a reason for a session end
+
+When a tool ends a Claude Code session, for example with `tmux kill-session`, Claude sends a `session_end` whose body is a generic reason such as `other`. The tool can show its own reason instead. It sends a `session_end` with its own source and a title that gives the reason, *before* it ends the session, and passes `--cwd` or `--tmux-pane` for that session.
+
+The daemon then drops a `claude` `session_end` for the same terminal that arrives within 10 seconds. When the tool's event has `tmux_pane`, the terminal matches by pane. Otherwise it matches by `cwd`. A dropped event is not written to `events.log` and is not forwarded. When Claude's event arrives first, both events show.
 
 ## Event format
 
