@@ -42,14 +42,29 @@ public final class PinguDaemon: Sendable {
         self.log = log
     }
 
+    /// Uses `config` for the events received from now on. pingud calls it
+    /// when it reloads the config file on SIGHUP.
+    public func reload(_ config: PinguConfig) async {
+        await pipeline.apply(config)
+    }
+
     /// Listens until the calling task is cancelled, then removes the socket
-    /// and waits for the handlers to finish queued events.
+    /// and the pid file and waits for the handlers to finish queued events.
+    ///
+    /// Once the socket is listening, the daemon writes its process ID to
+    /// `PinguPaths.pidFile`, so `pingu reload` can signal it.
     ///
     /// Throws `StartError` when the socket cannot be set up or another daemon
     /// already answers on it.
     public func run() async throws {
         let listener = try openListener()
         let path = socketURL.path
+        let pidFile = PinguPaths.pidFile(socket: socketURL)
+        do {
+            try Data("\(getpid())\n".utf8).write(to: pidFile)
+        } catch {
+            log("pingud: cannot write \(pidFile.path): \(error.localizedDescription)")
+        }
         let (lines, continuation) = AsyncStream<Data>.makeStream()
         let acceptor = Acceptor(fd: listener, lines: continuation, log: log)
         acceptor.start()
@@ -71,6 +86,7 @@ public final class PinguDaemon: Sendable {
         }
 
         unlink(path)
+        unlink(pidFile.path)
         await pipeline.finish()
     }
 
