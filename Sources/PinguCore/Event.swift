@@ -27,23 +27,36 @@ public enum EventKind: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// What click-to-focus needs to find the terminal an event came from.
-/// Every field is optional because senders fill in only what they can find.
+/// What the daemon needs to find the terminal an event came from, for
+/// click-to-focus and for the check that skips events from a focused
+/// terminal. Every field is optional because senders fill in only what they
+/// can find.
 public struct SessionInfo: Codable, Equatable, Sendable {
     public var terminalBundleID: String?
     public var tty: String?
     public var cwd: String?
+    /// The path of the tmux server's socket, when the sender runs in tmux.
+    public var tmuxSocket: String?
+    /// The tmux pane id, such as `%81`, when the sender runs in tmux.
+    public var tmuxPane: String?
 
-    public init(terminalBundleID: String? = nil, tty: String? = nil, cwd: String? = nil) {
+    public init(
+        terminalBundleID: String? = nil, tty: String? = nil, cwd: String? = nil,
+        tmuxSocket: String? = nil, tmuxPane: String? = nil
+    ) {
         self.terminalBundleID = terminalBundleID
         self.tty = tty
         self.cwd = cwd
+        self.tmuxSocket = tmuxSocket
+        self.tmuxPane = tmuxPane
     }
 
     enum CodingKeys: String, CodingKey {
         case terminalBundleID = "terminal_bundle_id"
         case tty
         case cwd
+        case tmuxSocket = "tmux_socket"
+        case tmuxPane = "tmux_pane"
     }
 }
 

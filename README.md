@@ -69,10 +69,15 @@ Sounds play through PipeWire's `pw-play`. `sound.names` takes a name from the fr
 
 The package that `nix build` makes wraps `pingud` so that GTK's runtime files, `notify-send`, `pw-play`, and the freedesktop sound theme are always found. Copies of these tools already on your `PATH`, and sound themes already in your `XDG_DATA_DIRS`, take priority.
 
-These macOS features are missing on Linux:
+Wayland does not let a program ask which window has focus, so on Linux pingud asks tmux instead. `pingu hook claude` records the tmux socket and pane it runs in. pingud skips an event, with no overlay and no sound, when a tmux client shows that pane as its active pane and that client's terminal window has focus. tmux knows about terminal focus only when `focus-events` is on and the terminal reports focus changes:
 
-- **No focus check.** Wayland does not let a program ask which window has focus. pingud shows every event, even when the event's terminal has focus.
-- **No click-to-focus.** Clicking the overlay closes it but does not bring the terminal to the front.
+```
+set -g focus-events on
+```
+
+pingud runs the `tmux` on its `PATH`. Events from outside tmux are always shown.
+
+Clicking the overlay closes it but does not bring the terminal to the front. macOS can do that; Linux cannot yet.
 
 ## Claude Code hooks
 
@@ -122,7 +127,7 @@ Each event is one line of JSON with snake_case keys.
 | `body`    | string | no       | One more line of text. |
 | `project` | string | no       | The project name. |
 | `detail`  | string | no       | The tail of a failed command's output. Keep it to the last 20 lines or 4 KB, whichever is smaller. The daemon enforces the same cap. |
-| `session` | object | no       | Where the event came from, for click-to-focus: `terminal_bundle_id`, `tty`, and `cwd`, each optional. |
+| `session` | object | no       | Where the event came from, for click-to-focus and the focus check: `terminal_bundle_id`, `tty`, `cwd`, `tmux_socket`, and `tmux_pane`, each optional. |
 | `time`    | string | no       | An ISO 8601 timestamp. The daemon sets it on receipt when it is missing. |
 
 ```json

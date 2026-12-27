@@ -94,6 +94,17 @@ final class CommandLog: @unchecked Sendable {
         #expect(log.commands.map(\.first) == ["pw-play"])
     }
 
+    @Test func focusedSourceShowsNothingAndPlaysNothing() async {
+        let log = CommandLog()
+        let shown = CommandLog()
+        let handler = LinuxAlertHandler(
+            config: PinguConfig(), environment: [:], fileExists: { _ in true }, run: log.run,
+            overlay: { shown.run([$0.title]) }, isFocused: { _ in true })
+        await handler.handle(event)
+        #expect(shown.commands.isEmpty)
+        #expect(log.commands.isEmpty)
+    }
+
     @Test func silentKindOrMissingFileOnlyNotifies() async {
         let log = CommandLog()
         let handler = LinuxAlertHandler(

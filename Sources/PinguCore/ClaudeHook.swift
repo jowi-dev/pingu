@@ -20,7 +20,8 @@ public enum ClaudeHook {
     /// - Parameters:
     ///   - payload: the hook's stdin.
     ///   - environment: the hook's environment. `__CFBundleIdentifier` names
-    ///     the terminal app on macOS.
+    ///     the terminal app on macOS. `TMUX` and `TMUX_PANE` name the tmux
+    ///     socket and pane when Claude Code runs in tmux.
     ///   - tty: the terminal device the hook runs under, when one was found.
     public static func map(payload: Data, environment: [String: String], tty: String?) -> Event? {
         guard
@@ -43,10 +44,14 @@ public enum ClaudeHook {
             }
         }
 
+        // tmux sets TMUX to "<socket path>,<server pid>,<session id>".
+        let tmuxSocket = environment["TMUX"]?.split(separator: ",").first.map(String.init)
         let session = SessionInfo(
             terminalBundleID: environment["__CFBundleIdentifier"],
             tty: tty,
-            cwd: cwd)
+            cwd: cwd,
+            tmuxSocket: tmuxSocket,
+            tmuxPane: environment["TMUX_PANE"])
         if session != SessionInfo() {
             event.session = session
         }

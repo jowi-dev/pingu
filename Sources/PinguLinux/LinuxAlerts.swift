@@ -73,9 +73,11 @@ public enum LinuxSound {
 /// notification with `notify-send` when there is no overlay, and plays a
 /// sound with PipeWire's `pw-play`.
 ///
-/// Unlike the macOS overlay, it cannot tell whether the event's terminal has
-/// focus, because Wayland does not let other programs ask. It shows every
-/// event, and clicking one does not focus the terminal.
+/// Wayland does not let other programs ask which window has focus, so the
+/// handler asks tmux instead. When the event came from a tmux pane that a
+/// focused tmux client is showing, the handler shows nothing and plays
+/// nothing. Events from outside tmux are always shown. Clicking an event
+/// does not focus the terminal.
 public struct LinuxAlertHandler: OutputHandler {
     private let config: PinguConfig
     private let environment: [String: String]
@@ -83,6 +85,7 @@ public struct LinuxAlertHandler: OutputHandler {
     private let run: @Sendable ([String]) -> Void
     private let overlay: (@Sendable (Event) -> Void)?
     private let log: @Sendable (String) -> Void
+    private let isFocused: @Sendable (Event) -> Bool
 
     /// - Parameters:
     ///   - config: the daemon's settings, which pick the sounds and volume.
@@ -93,13 +96,16 @@ public struct LinuxAlertHandler: OutputHandler {
     ///   - log: where a missing sound is reported, stderr by default.
     ///   - overlay: shows an event in the on-screen overlay, or nil to use
     ///     desktop notifications instead.
+    ///   - isFocused: returns true when the event's terminal already has
+    ///     focus. By default it asks tmux, through `TmuxFocus`.
     public init(
         config: PinguConfig,
         environment: [String: String],
         fileExists: @escaping @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
         run: @escaping @Sendable ([String]) -> Void = LinuxAlertHandler.runDetached,
         log: @escaping @Sendable (String) -> Void = StandardError.write,
-        overlay: (@Sendable (Event) -> Void)? = nil
+        overlay: (@Sendable (Event) -> Void)? = nil,
+        isFocused: @escaping @Sendable (Event) -> Bool = { TmuxFocus.isFocused(session: $0.session) }
     ) {
         self.config = config
         self.environment = environment
@@ -107,9 +113,11 @@ public struct LinuxAlertHandler: OutputHandler {
         self.run = run
         self.log = log
         self.overlay = overlay
+        self.isFocused = isFocused
     }
 
     public func handle(_ event: Event) async {
+        if isFocused(event) { return }
         if let overlay {
             overlay(event)
         } else {

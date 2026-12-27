@@ -107,6 +107,16 @@ private let ignoredPayloads: [String] = [
                     terminalBundleID: "com.mitchellh.ghostty", tty: "/dev/ttys004", cwd: "/Users/me/src/pingu"))
     }
 
+    @Test func tmuxSocketAndPaneComeFromEnvironment() throws {
+        let event = try #require(
+            ClaudeHook.map(
+                payload: Data(payload("Stop").utf8),
+                environment: ["TMUX": "/run/user/1000/tmux-1000/default,3472392,20", "TMUX_PANE": "%81"],
+                tty: nil))
+        #expect(event.session?.tmuxSocket == "/run/user/1000/tmux-1000/default")
+        #expect(event.session?.tmuxPane == "%81")
+    }
+
     @Test func missingFieldsAreOmitted() throws {
         let event = try #require(
             ClaudeHook.map(payload: Data(#"{"hook_event_name":"Stop"}"#.utf8), environment: [:], tty: nil))
