@@ -11,10 +11,16 @@ import Foundation
 ///
 /// A dropped repeat does not restart the window; only delivered events do.
 public struct Router: Sendable {
-    public let config: PinguConfig
+    public private(set) var config: PinguConfig
     private var lastDelivered: [RepeatKey: Date] = [:]
 
     public init(config: PinguConfig) {
+        self.config = config
+    }
+
+    /// Uses `config` from now on. The record of recent deliveries is kept,
+    /// so an event sent just before a reload still counts for repeats.
+    public mutating func update(_ config: PinguConfig) {
         self.config = config
     }
 

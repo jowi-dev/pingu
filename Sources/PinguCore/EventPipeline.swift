@@ -67,6 +67,15 @@ public actor EventPipeline {
         return .delivered(event)
     }
 
+    /// Uses `config` for the lines received from now on, and queues it for
+    /// every handler behind the events already queued.
+    public func apply(_ config: PinguConfig) {
+        router.update(config)
+        for queue in queues {
+            queue.enqueue(config)
+        }
+    }
+
     /// Stops the handler queues after they finish the events already queued.
     public func finish() async {
         for queue in queues {
@@ -94,24 +103,36 @@ public actor EventPipeline {
     }
 }
 
-/// Feeds one handler its events in order on its own task, so a slow handler
-/// only delays itself.
+/// Feeds one handler its events and config changes in order on its own task,
+/// so a slow handler only delays itself.
 final class HandlerQueue: Sendable {
-    private let continuation: AsyncStream<Event>.Continuation
+    private enum Item: Sendable {
+        case event(Event)
+        case config(PinguConfig)
+    }
+
+    private let continuation: AsyncStream<Item>.Continuation
     private let task: Task<Void, Never>
 
     init(_ handler: any OutputHandler) {
-        let (stream, continuation) = AsyncStream<Event>.makeStream()
+        let (stream, continuation) = AsyncStream<Item>.makeStream()
         self.continuation = continuation
         self.task = Task {
-            for await event in stream {
-                await handler.handle(event)
+            for await item in stream {
+                switch item {
+                case .event(let event): await handler.handle(event)
+                case .config(let config): await handler.apply(config)
+                }
             }
         }
     }
 
     func enqueue(_ event: Event) {
-        continuation.yield(event)
+        continuation.yield(.event(event))
+    }
+
+    func enqueue(_ config: PinguConfig) {
+        continuation.yield(.config(config))
     }
 
     func finish() async {

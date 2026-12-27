@@ -7,6 +7,16 @@ import Foundation
 /// sees events in the order the daemon delivered them.
 public protocol OutputHandler: Sendable {
     func handle(_ event: Event) async
+
+    /// Starts using `config` for the events that follow. The daemon calls it
+    /// when it reloads the config file, through the handler's queue, so the
+    /// handler finishes the events queued before the reload first. The
+    /// default does nothing, for handlers that read no settings.
+    func apply(_ config: PinguConfig) async
+}
+
+extension OutputHandler {
+    public func apply(_ config: PinguConfig) async {}
 }
 
 /// Appends each delivered event to `events.log` as one line of JSON.
